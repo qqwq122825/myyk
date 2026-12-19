@@ -22,12 +22,16 @@ func TestSite(t *testing.T) {
 		part string
 	}{
 		{"GET", "/", 200, "登录管理后台"}, {"HEAD", "/", 200, ""}, {"GET", "/ykgo/app.js", 200, "/api/v1/auth/"}, {"GET", "/ykgo/app.css", 200, ".brand"},
+		{"GET", "/device?id=UI-PREVIEW-001", 200, "登录管理后台"}, {"HEAD", "/device?id=UI-PREVIEW-001", 200, ""}, {"POST", "/device", 405, ""},
 		{"POST", "/", 405, ""}, {"GET", "/install", 404, ""}, {"GET", "/api/v1/users", 404, ""}, {"GET", "/ykgo/../main.go", 404, ""}, {"GET", "/ykgo-web", 404, ""}, {"GET", "/.git/config", 404, ""},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(c.m, c.p, nil))
 		if w.Code != c.code || !strings.Contains(w.Body.String(), c.part) || w.Header().Get("Content-Security-Policy") == "" {
 			t.Fatalf("%s %s = %d", c.m, c.p, w.Code)
+		}
+		if strings.Contains(w.Header().Get("Content-Security-Policy"), "unsafe-inline") {
+			t.Fatal("component styles must be shipped in the external stylesheet")
 		}
 	}
 }

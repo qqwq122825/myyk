@@ -9,7 +9,14 @@ base="$(pwd -P)/.local"
 unset YK_DEMO_UI YK_INIT_USERNAME YK_INSTALL_DIR YK_INSTALL_ORIGIN YK_PG_FILE
 web=no
 install_only=no
-if [[ "${1:-}" == --demo ]]; then
+ui=no
+if [[ "${1:-}" == --ui ]]; then
+ ui=yes
+ unset YK_ROUTING YK_OBJECT_BACKEND YK_TEST_POSTGRES
+ export YK_API=127.0.0.1:9101 YK_WS=127.0.0.1:9102 YK_WORKER=127.0.0.1:9103
+ export YK_ORIGINS=http://127.0.0.1:5174,http://localhost:5174
+ export YK_SECURE_COOKIES=false YK_COOKIE_PREFIX=ykgo_local_
+elif [[ "${1:-}" == --demo ]]; then
  base="$(pwd -P)/.demo"
  schema=ykgo_demo
  export YK_API=127.0.0.1:9180 YK_WS=127.0.0.1:9182 YK_WORKER=127.0.0.1:9183
@@ -24,9 +31,12 @@ elif [[ "${1:-}" == --install ]]; then
  install_only=yes
  unset YK_ROUTING YK_OBJECT_BACKEND YK_TEST_POSTGRES
 elif [[ $# -ne 0 ]]; then
- echo "Usage: $0 [--demo|--install|--web]" >&2; exit 2
+ echo "Usage: $0 [--ui|--demo|--install|--web]" >&2; exit 2
 fi
 if [[ -L "$base" ]]; then echo "Refusing a symlinked data directory" >&2; exit 1; fi
+if [[ "$ui" == yes && -e "$base/database.json" ]]; then
+ echo '--ui only uses the private local PostgreSQL cluster; it will not reuse an installed database connection.' >&2; exit 1
+fi
 mkdir -p "$base/objects"
 chmod 700 "$base" "$base/objects"
 if [[ "$base" =~ [^a-zA-Z0-9/._-] || ${#base} -gt 78 ]]; then
@@ -67,6 +77,9 @@ fi
 export YK_REDIS="unix://$base/cache.sock"
 if [[ "$schema" == ykgo_demo ]]; then
  ./scripts/build-demo.sh
+fi
+if [[ "$ui" == yes ]]; then
+ make ui-check
 fi
 make build
 if [[ "$panel" == no ]]; then
@@ -118,6 +131,30 @@ if [[ "$schema" != ykgo_demo ]]; then
    finish_lock
  fi
  if [[ "$install_only" == yes ]]; then echo '本地初始化完成，服务自检通过。用 ./install start 前台启动。'; exit 0; fi
+fi
+if [[ "$ui" == yes ]]; then
+ psql -X -h "$base" -p 56071 -d postgres -v ON_ERROR_STOP=1 -f scripts/seed-local-ui.sql
+ python3 scripts/ui-preview.py & children+=("$!")
+ for attempt in {1..50}; do
+  if curl -fsS --max-time 1 http://127.0.0.1:5174/ >/dev/null 2>&1; then break; fi
+  sleep .1
+ done
+ python3 scripts/check-ui.py http://127.0.0.1:5174 --assets-dir web/dist
+ python3 - "$base" "$$" "${children[*]}" <<'PY'
+from pathlib import Path
+import hashlib,json,subprocess,sys
+base=Path(sys.argv[1]);root=base.parent
+state={"profile":"real-local-ui","entry":"http://127.0.0.1:5174/",
+       "api":"127.0.0.1:9101","database":"private .local/pg, Unix socket only",
+       "redis":"private .local/cache.sock, no TCP listener","cookie_prefix":"ykgo_local_",
+       "supervisor_pid":int(sys.argv[2]),"child_pids":[int(p) for p in sys.argv[3].split()],
+       "revision":subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),
+       "source_dirty":bool(subprocess.check_output(["git","status","--porcelain"],text=True)),
+       "ui_hashes":{name:hashlib.sha256((root/"web/dist"/name).read_bytes()).hexdigest()
+                    for name in ("index.html","app.js","app.css")}}
+(base/"ui-state.json").write_text(json.dumps(state,ensure_ascii=False,indent=2)+"\n")
+print("真实本地 UI 已启动：http://127.0.0.1:5174/；安装账号保存在本地数据库，不是演示登录。")
+PY
 fi
 while true; do
  for p in "${children[@]}"; do

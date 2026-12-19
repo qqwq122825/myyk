@@ -10,12 +10,12 @@ import (
 )
 
 func site(dir string) http.Handler {
-	assets := map[string]string{"/": "index.html", "/ykgo/app.css": "app.css", "/ykgo/app.js": "app.js", "/ykgo/favicon.svg": "favicon.svg"}
+	assets := map[string]string{"/": "index.html", "/device": "index.html", "/ykgo/app.css": "app.css", "/ykgo/app.js": "app.js", "/ykgo/favicon.svg": "favicon.svg"}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
 		file, ok := assets[r.URL.Path]
 		if !ok {
 			http.NotFound(w, r)

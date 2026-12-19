@@ -92,8 +92,12 @@ ENV
         echo 'YK_POSTGRES=postgres://ykgo@localhost/ykgo?host=/run/ykgo-pg&sslmode=disable' >> /etc/ykgo/stack.env
     fi
 fi
-install -m 755 deploy/ready.sh deploy/bt/release.sh "$base/deploy/"
-install -m 644 deploy/ykgo@.service deploy/bt/ykgo-deploy.{service,path} deploy/bt/ykgo-redis.service "$units/"
+install -m 755 deploy/ready.sh deploy/bt/release.sh deploy/bt/sync.sh scripts/check-ui.py "$base/deploy/"
+install -m 644 deploy/ykgo@.service deploy/bt/ykgo-deploy.{service,path} deploy/bt/ykgo-sync.{service,timer} deploy/bt/ykgo-web.service deploy/bt/ykgo-redis.service "$units/"
+install -d -m 700 /var/cache/ykgo-sync
+if [[ ! -f /etc/ykgo/source-origin ]]; then
+    git remote get-url origin > /etc/ykgo/source-origin
+fi
 if [[ "$mode" == cli ]]; then
     install -m 755 deploy/bt/pg-ready.sh "$base/deploy/"
     install -m 644 deploy/bt/ykgo-pg.service "$units/"
@@ -132,7 +136,7 @@ if [[ "$mode" == cli ]]; then
 else
     export YK_PG_FILE="$webdir/database.json"
 fi
-systemctl enable --now ykgo@api ykgo@ws ykgo@worker
+systemctl enable --now ykgo@api ykgo@ws ykgo@worker ykgo-web.service
 for role in api ws worker; do "$base/deploy/ready.sh" "$role"; done
 if [[ "$mode" == web ]]; then
     echo "请在宝塔 PgSQL 创建专用空库，限制 /install 仅允许管理员访问，再打开 https://$host/install"

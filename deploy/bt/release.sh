@@ -7,6 +7,39 @@ cd /opt/ykgo
 exec 9>/run/ykgo-release.lock
 flock -n 9 || { echo 'A release is in progress' >&2; exit 1; }
 app=(ykgo@api ykgo@ws ykgo@worker)
+if systemctl cat ykgo-web.service >/dev/null 2>&1; then
+    app+=(ykgo-web.service)
+fi
+check_running_programs() {
+    local role unit path pid running expected
+    for role in api ws worker web; do
+        if [[ "$role" == web ]]; then
+            unit=ykgo-web.service
+            path=/opt/ykgo/bin/site/ykgo-web
+        else
+            unit=ykgo@$role.service
+            path=/opt/ykgo/bin/$role
+        fi
+        pid=$(systemctl show "$unit" -p MainPID --value)
+        [[ "$pid" =~ ^[1-9][0-9]*$ && -r "/proc/$pid/exe" ]] || { echo "$unit is not running" >&2; return 1; }
+        running=$(sha256sum "/proc/$pid/exe"); running=${running%% *}
+        expected=$(sha256sum "$path"); expected=${expected%% *}
+        [[ "$running" == "$expected" ]] || { echo "$unit is running a different executable" >&2; return 1; }
+        echo "Program verified: $unit sha256=$running"
+    done
+}
+check_public_ui() {
+    if [[ ! -f /etc/ykgo/ui-origin ]]; then
+        echo 'Public UI verification is NOT configured; this is not UI acceptance.'
+        return 0
+    fi
+    local origin
+    origin=$(cat /etc/ykgo/ui-origin)
+    [[ -x /opt/ykgo/deploy/check-ui.py ]] || { echo 'Reviewed check-ui.py is missing' >&2; return 1; }
+    check_running_programs || return 1
+    runuser -u ykgo -- env -i PATH=/usr/bin:/bin python3 /opt/ykgo/deploy/check-ui.py \
+        "$origin" --assets-dir /opt/ykgo/bin/site --loopback
+}
 activate() {
     ln -s "$1" ".next.$$"
     mv -Tf ".next.$$" bin
@@ -24,7 +57,11 @@ revision=$(gitmain rev-parse --verify refs/heads/main)
 [[ "$revision" =~ ^[a-f0-9]{40}$ && $(gitmain symbolic-ref HEAD) == refs/heads/main ]]
 [[ $(gitmain rev-parse refs/remotes/origin/main) == "$revision" ]]
 dest="releases/$revision"
-if [[ "$previous" == "$dest" ]]; then echo "Already active: $revision"; exit; fi
+if [[ "$previous" == "$dest" ]]; then
+    check_public_ui
+    echo "Already active: $revision"
+    exit
+fi
 if [[ -n "$previous" ]]; then
     [[ "$previous" =~ ^releases/[a-f0-9]{40}$ ]]
     gitmain merge-base --is-ancestor "${previous#releases/}" "$revision"
@@ -41,6 +78,10 @@ if [[ -n "$previous" && -x "$previous/site/ykgo-web" ]]; then
     fi
     if gitmain diff --quiet "$old" "$revision" -- web; then
         frontend=0
+    fi
+    # Older releases did not publish the favicon; rebuild instead of copying a missing asset.
+    if [[ ! -s "$previous/site/favicon.svg" ]]; then
+        frontend=1
     fi
 fi
 stage=$(mktemp -d /opt/ykgo/build.XXXXXXXX)
@@ -80,7 +121,7 @@ if [[ ! -d "$dest" ]]; then
             npm run build
         ' build "$stage"
     fi
-    for asset in index.html app.js app.css; do
+    for asset in index.html app.js app.css favicon.svg; do
         if (( frontend )); then
             "${build[@]}" cat "$stage/web/dist/$asset" > "$tmp/site/$asset"
         else
@@ -97,6 +138,11 @@ fi
 if (( ! backend )); then
     ln -sfnT "$previous" previous
     activate "$dest"
+    if ! check_public_ui; then
+        activate "$previous"
+        echo 'Public UI verification failed; previous assets restored.' >&2
+        exit 1
+    fi
     echo "Published $revision (assets only; no database or service changes)"
     exit 0
 fi
@@ -133,6 +179,17 @@ if ! systemctl restart "${app[@]}"; then
         unlink bin
     fi
     echo 'Startup failed. Check logs; database was NOT rolled back.' >&2
+    exit 1
+fi
+if ! check_public_ui; then
+    if [[ -n "$previous" ]]; then
+        activate "$previous"
+        systemctl restart "${app[@]}"
+    else
+        systemctl stop "${app[@]}"
+        unlink bin
+    fi
+    echo 'Public UI verification failed; program rollback attempted, database was NOT rolled back.' >&2
     exit 1
 fi
 echo "Published $revision"

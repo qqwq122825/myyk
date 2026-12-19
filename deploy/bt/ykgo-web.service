@@ -1,0 +1,22 @@
+[Unit]
+Description=ykgo static UI from the active immutable release
+After=network.target
+
+[Service]
+Type=simple
+User=www
+Group=www
+WorkingDirectory=/opt/ykgo
+ExecStart=/opt/ykgo/bin/site/ykgo-web
+ExecStartPost=/usr/bin/curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 http://127.0.0.1:9110/
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

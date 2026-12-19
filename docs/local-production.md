@@ -1,0 +1,83 @@
+# ykgo 本地真实测试与生产一致性
+
+## 1. 唯一源码与运行角色
+
+- UI：`web/index.html` → `web/src/main.tsx`，React + TypeScript + Ant Design；生产资源由 `web/package-lock.json` 锁定依赖并构建。
+- Go：`cmd/api`、`cmd/ws`、`cmd/worker`、`cmd/web` 是不同职责的进程，不是四套重复后端。`cmd/sim` 是测试工具。
+- 本地入口只有 `http://127.0.0.1:5174/`；真实 API/WS/Worker 在本机 9101/9102/9103，数据库和 Redis 只使用项目私有 Unix socket。
+- `scripts/local.sh --ui` 统一持有本地服务生命周期。静态预览只转发真实 API，不包含演示登录或业务数据响应。
+- 线上只运行 `/opt/ykgo/bin` 指向的不可变 release；静态 Web 由 `ykgo-web.service` 直接执行该 release 的 `site/ykgo-web`，不再运行另一个独立旧副本。
+
+## 2. 本地用法与真实数据
+
+```sh
+make ui-check    # 锁定依赖构建、静态组件样式、路由和 Go 基础测试
+make ui-local    # 真实 PostgreSQL + Redis + Go 进程 + 5174
+make ui-smoke    # 对运行中的 5174 再检查公开契约
+```
+
+第一次在终端设置本地管理员密码；密码通过标准输入传给原生 Go 初始化命令，不写入源码、安装锁或 UI 状态文件。以后启动沿用 `.local` 数据库，不重建账号。退出服务不会删除账号和业务数据。
+
+`--ui` 不复用 `.local/database.json` 中的安装连接，以免把已有外部数据库当测试库。已有外部连接需单独安排迁移，不能自动覆盖。`.local/ui-state.json` 记录进程 PID、Git revision、是否脏源码、资源 SHA，不记录密码。
+
+自动建立的 `UI-PREVIEW-001` 是**真实测试库里的明确虚拟记录**，无 UID、凭证、连接或遥测，不是假在线设备。它与真实终端接入是两件事。
+
+业务验收必须另外完成：正确/错误密码、登录会话、创建和修改用户、刷新读回、退出撤销、重启后数据保留、详情页直接访问。脚本首页 200 不代表业务通过。禁用或尚未接入的界面项不伪造成功；本轮真实登录和资料管理测试不等于真机能力验收。
+
+## 3. 为什么以前本地能看，服务器却 404
+
+旧 `/tmp/ykgo_preview.py` 对未知地址也返回 `index.html`，导致漏配的页面在本地看起来成功。生产 Nginx 则只允许明确公开的路由，所以 `/device` 返回 404。
+
+现在本地与 `deploy/bt/web.conf.example` 一致：
+
+| 地址 | 契约 |
+| --- | --- |
+| `/`、`/device?id=...` | React 页面入口 200 |
+| `/ykgo/app.js`、`/ykgo/app.css`、`/ykgo/favicon.svg` | 对应文件，不兜底成 HTML |
+| `/healthz` | Go `/readyz`，检查实际依赖，不是固定假成功 |
+| `/api/v1/` | Go 鉴权与业务接口；无 Cookie 的 session 应为 401 |
+| 未发布页面、缺失资源、源码路径 | 404 或安全拒绝，不能返回假 200 |
+
+本地静态页面使用严格 CSP；Ant Design 样式在构建时进入外部 CSS。不要通过关闭 CSP 或给未知路径全面加首页兜底来掩盖错误。
+
+## 4. 推送后服务器做什么
+
+一次配置完成后：
+
+1. 本地验收、提交并推送受信任的 `main`。
+2. `ykgo-sync.timer` 约每分钟检查一次同一受信源，拒绝脏工作区、切错分支、来源变化与非快进更新；不执行仓库 Git hook。
+3. 已审查且安装在 Git 工作区外的 `release.sh` 用非 root 构建账号构建同一提交的快照。UI 变更打包资源，Go 变更编译原生程序；后端更新保留数据库备份和迁移步骤。
+4. 原子切换 release。Go 变更更新 API/WS/Worker/Web；纯前端变更复用相同程序，不必重启后端。
+5. 验证实际 `/proc/PID/exe` SHA 与目标 release 相同，再验证公开页面、详情路由、资源 SHA、依赖就绪、未登录 401 和未知路径拒绝。
+6. 只有验收完成才记录 verified；失败恢复上一版程序或资源并明确报错。数据库迁移不会被伪称为已回滚。
+
+GitHub 提交版本、本地测试数据和生产数据不混为一谈。**同步的是代码、资源和运行程序，不是把本地数据库复制覆盖线上。** 网络、依赖、构建和数据库仍可能失败；保证的是失败可见、不冒充上线成功，而不是承诺任何代码永远不会出错。
+
+## 5. 服务器一次性配置与安全边界
+
+首次安装使用 `install server`；既有站点不要重跑安装向导。管理员先审查并备份新版本的 `deploy/bt/release.sh`、`sync.sh`、`scripts/check-ui.py` 和 systemd 单元，再安装到 `/opt/ykgo/deploy` 与 `/etc/systemd/system`。
+
+- `/etc/ykgo/source-origin`：root 管理的受信 HTTPS GitHub origin pin。
+- `/etc/ykgo/ui-origin`：该站点 HTTPS origin。启用公开验收前先把 `web.conf.example` 合并入唯一站点配置，执行 Nginx 配置检查。
+- `ykgo-web.service`：静态 Web 唯一进程管理器；迁移前停用宝塔里旧 Web 项目的自动启动，不能同时占用 9110。
+- 停用旧 `ykgo-deploy.path`，再启用 `ykgo-sync.timer`，不要保留两个自动部署触发器。
+- 自动同步不自动覆盖 root 控制脚本、systemd 或 Nginx。这些属于需要管理员审查的控制面配置；新页面若漏装路由，公开验收会失败，而不是假装已发布。
+
+```sh
+systemctl start ykgo-sync.service             # 一次真实拉取、发布和验收
+systemctl enable --now ykgo-sync.timer
+journalctl -u ykgo-sync -u ykgo-deploy -n 80 --no-pager
+cat /opt/ykgo/deploy/sync-status.json          # verified/failed/busy、目标提交和活动 release
+```
+
+首次安装未启用公开 UI 时可暂时没有 `ui-origin`，但日志会明确提示“不是 UI 验收”。正式 UI 站点必须配置后再验收。
+
+## 6. 哪些不是“重复源码”
+
+- `web/node_modules`、`web/dist`、`bin`：依赖或编译产物，已忽略，不提交。
+- `.local`：当前真实本地测试数据库和状态；`.demo`：旧独立演示数据，不能直接删除冒充整理完成。
+- `verification`：历史验证和回滚快照，已加入版本化 `.gitignore`，不参与运行、不上传为业务源码。
+- 线上 `releases/<commit>` 与 previous：不可变版本和回滚所需，不是同时运行的第二套系统。
+- 相邻 `远控/device-console` 的 5173：另一个项目，不是本仓库的正式验收入口。
+
+不要删除数据库、账号或回滚档案来制造“目录很干净”的假象。清理之前必须确认用途和备份；当前只停止被替代的旧进程。

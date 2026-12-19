@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep ykgo UI and Go services on verified main releases
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+RandomizedDelaySec=5s
+Unit=ykgo-sync.service
+
+[Install]
+WantedBy=timers.target
