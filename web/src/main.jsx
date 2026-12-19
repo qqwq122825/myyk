@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
 
-const roles = { superadmin: '超级管理员', admin: '管理员', user: '普通用户' };
+import Dashboard from './Dashboard.jsx';
 
 function App() {
   const [session, setSession] = useState(null);
@@ -55,6 +55,12 @@ function App() {
     password.value = '';
   }
 
+  if (session) return <Dashboard user={session.user} busy={busy} message={message}
+    logout={() => request('logout')} expired={() => {
+      setSession(null);
+      setMessage('登录已过期，请重新登录。');
+    }} />;
+
   return <>
     <aside>
       <div className="brand">
@@ -66,19 +72,14 @@ function App() {
       <p>管理控制台</p><span id="domain">{location.hostname}</span>
     </aside>
     <section aria-busy={busy}>
-      {session ? <div id="account">
-        <h1>账号概览</h1><p>已登录管理控制台</p>
-        <dl><dt>当前用户</dt><dd>{session.user.username}</dd>
-          <dt>账号角色</dt><dd>{roles[session.user.role] || session.user.role}</dd></dl>
-        <button disabled={busy} onClick={() => request('logout')}>退出登录</button>
-      </div> : <div id="signin">
+      <div id="signin">
         <h1>登录管理后台</h1><p>使用安装时创建的管理员账号登录。</p>
         <form id="login" method="post" onSubmit={login}>
           <label>用户名<input id="name" name="username" autoComplete="username" required maxLength={32} placeholder="请输入用户名" /></label>
           <label>密码<input id="pass" name="password" type="password" autoComplete="current-password" required maxLength={128} placeholder="请输入密码" /></label>
           <button id="enter" disabled={busy}>登录 →</button>
         </form>
-      </div>}
+      </div>
       <div id="notice" role="status" aria-live="polite">{message}</div>
     </section>
   </>;

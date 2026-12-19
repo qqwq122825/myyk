@@ -1,0 +1,106 @@
+body:has(.console){padding:0;display:block}
+main:has(.console){display:block;width:100%;max-width:none;border-radius:0;box-shadow:none}
+.console{--ink:#26324c;--sub:#72809e;--edge:#e5e9f3;--accent:#5056ef;--pale:#eff1ff;--wash:#f6f8fc;
+  display:grid;grid-template:80px minmax(0,1fr)/76px minmax(0,1fr);height:100dvh;width:100%;
+  font:14px/1.45 system-ui,"PingFang SC",sans-serif;background:white;color:var(--ink)}
+.console :is(button,input,select,label,h1,h2,dt,dd,dl){font:inherit;width:auto;margin:0;color:inherit;min-width:0}
+.console :is(button,select){border:1px solid var(--edge);background:#fff;display:inline-flex;align-items:center;justify-content:center;gap:7px;color:#596887;font-weight:550;border-radius:10px;padding:0 14px;min-height:39px;cursor:pointer}
+.console button:hover:not(:disabled),.console button[aria-pressed=true]{background:var(--pale);color:var(--accent);border-color:transparent}
+.console :is(input,button,select):focus-visible{outline:2px solid #7076ff;outline-offset:2px}
+.console button:disabled{opacity:.5;cursor:default}
+.console :is(header,footer,.controls,.profile,.metric,.metrics,.pager,.wordmark,.filters,.dialog-title){display:flex;align-items:center;gap:12px}
+.console header{grid-column:1/-1;border-bottom:1px solid var(--edge);padding:0 21px;gap:clamp(12px,2vw,34px);white-space:nowrap}
+.console .wordmark{gap:9px;font-weight:750;font-size:20px}
+.console .wordmark b,.console .profile b,.console .pager b{display:grid;place-items:center;background:var(--accent);color:white;min-width:34px;height:34px;border-radius:10px;font-size:17px}
+.console .wordmark b{font-size:19px;letter-spacing:-1px}
+.console .wordmark em{font:700 11px system-ui;color:var(--accent);border-radius:6px;padding:3px 6px;background:var(--pale)}
+.console .lookup{display:flex;align-items:center;gap:8px;min-width:120px;flex:1;max-width:450px;padding:0 12px;border:1px solid var(--edge);border-radius:12px;background:var(--wash);color:var(--sub)}
+.console .lookup input{flex:1;width:100%;height:41px;padding:0;border:none;background:transparent;color:var(--ink)}
+.console .lookup input::placeholder{color:#8c98af}
+.console .lookup input:focus{outline:none}
+.console .lookup:focus-within{border-color:var(--accent)}
+.console small{display:block;color:var(--sub);font-size:12px;font-weight:450}
+.console .metrics{gap:clamp(12px,2.5vw,44px)}
+.console .metric{gap:8px}
+.console .metric svg,.console .demo-dot{border-radius:10px;padding:7px;width:32px;height:32px;color:#637390;background:#f0f3f9}
+.console .metric b{font-size:21px;line-height:1.15;font-weight:650}
+.console .metric.live b,.console .live svg{color:#019d7d}
+.console .live svg{background:#e4f8f2}
+.console .demo-dot{display:grid;place-items:center;background:var(--pale);color:var(--accent);font-weight:700}
+.console .profile{margin-left:auto;background:var(--wash);padding:7px 14px 7px 8px;border-radius:12px;font-weight:650;gap:9px}
+.console .profile div{max-width:175px;overflow:hidden;text-overflow:ellipsis}
+.console nav{border-right:1px solid var(--edge);padding:10px 6px}
+.console nav button{display:flex;flex-direction:column;width:100%;height:66px;gap:5px;position:relative;border:none;font-size:13px;white-space:nowrap;margin-bottom:4px}
+.console nav button span{display:none}
+.console nav svg{width:23px;height:23px}
+.console nav button[aria-pressed=true]:before{content:"";position:absolute;left:-6px;background:var(--accent);height:32px;width:3px;border-radius:0 3px 3px 0}
+.console .panel{display:flex;flex-direction:column;min-width:0;min-height:0}
+.console .controls{padding:12px 18px;flex-wrap:wrap;gap:10px;border-bottom:1px solid var(--edge)}
+.console h1{font-size:16px;font-weight:700;margin-right:8px;display:flex;align-items:center;gap:10px}
+.console h1 small{background:var(--wash);padding:4px 10px;border-radius:6px;font-size:13px}
+.console button.primary,.console button.primary:hover:not(:disabled){color:white;background:var(--accent)}
+.console button.primary:hover:not(:disabled){background:#373cde}
+.console .filters{background:var(--wash);padding:3px;gap:3px;border-radius:10px}
+.console .filters button{background:transparent;border-color:transparent;min-height:33px}
+.console .filters button[aria-pressed=true]{background:white;border:1px solid var(--edge);box-shadow:0 1px 4px #30396009}
+.console .demo-toggle{margin-left:auto}
+.console .warning{padding:9px 20px;background:#fff2ed;color:#903500}
+.console .scroll{flex:1;overflow:auto}
+.console table{width:100%;border-spacing:0;white-space:nowrap;text-align:left;font-size:13px}
+.console td,.console th{padding:12px 15px;border-bottom:1px solid var(--edge);background:#fff;max-width:170px;overflow:hidden;text-overflow:ellipsis}
+.console th{height:48px;background:#f1f3f9;color:#687592;font-weight:600;position:sticky;top:0;z-index:1}
+.console td{height:72px}
+.console :is(th,td):first-child:not(.empty){position:sticky;left:0;padding-left:23px;max-width:210px}
+.console th:first-child{z-index:2}
+.console tr:hover td:not(.empty){background:#fafbff}
+.console .row-link{color:var(--accent);border:0;min-height:30px;padding:0;max-width:100%;font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;border-radius:4px}
+.console .row-link:hover:not(:disabled){background:none;text-decoration:underline}
+.console .phone-tile{display:grid;place-items:center;background:linear-gradient(140deg,#9297fa,#4856d5 55%,#c1c9ff);height:44px;width:30px;border-radius:6px;color:white}
+.console .phone-tile svg{width:16px}
+.console .badge,.console .battery{display:inline-flex;gap:5px;align-items:center;color:var(--sub)}
+.console .badge{background:var(--wash);border-radius:6px;font-size:12px;padding:3px 9px}
+.console .badge:before{content:"";width:5px;height:5px;background:currentColor;border-radius:50%}
+.console .green{color:#008367;background:#e8f9f2}
+.console .low{color:#d96b13}
+.console .empty{text-align:center;color:var(--sub);height:180px;border:none}
+.console .empty button{margin-left:12px}
+.console footer{border-top:1px solid var(--edge);padding:11px 20px;justify-content:space-between;color:var(--sub);font-size:13px}
+.console .pager{gap:7px}
+.console .pager :is(select,button,b){min-height:31px;height:32px;border-radius:8px;padding:0 10px;font-size:13px}
+.console dialog{color:var(--ink);border:none;border-radius:18px;padding:25px;width:min(450px,92vw);box-shadow:0 25px 80px #20284730}
+.console dialog::backdrop{background:#12183454}
+.console .dialog-title{justify-content:space-between}
+.console h2{font-weight:700;font-size:19px}
+.console dialog p{padding:12px;color:#444bb8;background:var(--pale);border-radius:10px}
+.console dialog dl div{display:grid;grid-template-columns:90px 1fr;border-bottom:1px solid var(--edge);padding:10px 0}
+.console dt{color:var(--sub)}
+@media(max-width:1050px){
+ .console{grid-template-rows:auto minmax(0,1fr)}
+ .console header{flex-wrap:wrap;gap:10px;padding:10px 14px}
+ .console .metrics{order:4;width:100%;justify-content:space-around}
+ .console .metric b{font-size:16px}
+ .console .metric div{display:flex;align-items:center;gap:6px}
+ .console .lookup{max-width:none}
+}
+@media(max-width:710px){
+ .console{display:flex;flex-direction:column;font-size:13px}
+ .console .panel{flex:1}
+ .console .profile{padding:0;background:none}
+ .console .profile b,.console .wordmark em,.console .metric svg,.console .demo-dot{display:none}
+ .console .profile div{max-width:115px}
+ .console .wordmark{font-size:17px}
+ .console .lookup{order:3;flex-basis:100%}
+ .console .lookup input{height:34px}
+ .console nav{display:flex;padding:2px 10px;gap:10px;border:0;border-bottom:1px solid var(--edge)}
+ .console nav button{flex-direction:row;margin:0;height:38px}
+ .console nav button[aria-pressed=true]:before{display:none}
+ .console nav svg{width:18px}
+ .console .controls{padding:10px;gap:8px}
+ .console h1{display:none}
+ .console :is(button,select){padding:0 9px;min-height:34px}
+ .console .filters{order:3;width:100%}
+ .console .filters button{flex:1}
+ .console footer{padding:9px;flex-direction:column;gap:5px;font-size:11px}
+ .console :is(th,td):first-child:not(.empty){max-width:132px;padding-left:10px}
+ .console .pager{gap:4px}
+}
