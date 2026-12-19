@@ -19,13 +19,10 @@ import {
   X,
 } from 'lucide-react';
 import './dashboard.css';
+import { Sidebar, PreviewPage } from './Sidebar';
 
 // Presentation components from device-console/App.tsx. YKGO owns auth and cursor paging.
 const roles = { superadmin: '超级管理员', admin: '管理员', user: '普通用户' };
-const navigation = [
-  { id: 'devices', label: '设备', icon: Smartphone },
-  { id: 'users', label: '用户', icon: Users },
-];
 function Brand() {
   return (
     <div className="brand">
@@ -375,8 +372,18 @@ export default function Dashboard({ user, logout, busy, message, expired }) {
       prev.includes(id) ? prev.filter((k) => k !== id) : [...prev.filter((k) => k !== opposite[id]), id],
     );
   }
-  const tab = devices ? 'devices' : 'users';
+  const [previewPage, setPreviewPage] = useState(null);
+  const tab = previewPage || (devices ? 'devices' : 'users');
+  function selectPage(id) {
+    if (id === 'devices' || id === 'users') {
+      setPreviewPage(null);
+      if (id !== (devices ? 'devices' : 'users')) switchTab(id === 'devices');
+    } else {
+      setPreviewPage(id);
+    }
+  }
   const search = (value) => {
+    setPreviewPage(null);
     setQuery(value);
     if (!devices) setHistory([]);
   };
@@ -468,26 +475,11 @@ export default function Dashboard({ user, logout, busy, message, expired }) {
           </button>
         </div>
       </header>
-      <aside className="sidebar">
-        <nav className="nav-list" aria-label="主导航">
-          {navigation
-            .filter((item) => item.id === 'devices' || ['admin', 'superadmin'].includes(user.role))
-            .map((item) => (
-              <button
-                key={item.id}
-                aria-label={item.label + '列表'}
-                data-nav-item={item.id}
-                className={`nav-item ${tab === item.id ? 'active' : ''}`}
-                aria-current={tab === item.id ? 'page' : undefined}
-                onClick={() => switchTab(item.id === 'devices')}
-              >
-                <item.icon size={24} strokeWidth={1.7} />
-                <span className="nav-label">{item.label}</span>
-              </button>
-            ))}
-        </nav>
-      </aside>
+      <Sidebar page={tab} setPage={selectPage} canManageUsers={['admin', 'superadmin'].includes(user.role)} />
       <div className="workspace">
+        {previewPage ? (
+          <PreviewPage page={previewPage} dark={dark} setDark={setDark} />
+        ) : <>
         <section className="toolbar" aria-label={devices ? '设备列表工具栏' : '用户列表工具栏'}>
           <div className="device-count">
             <b>{loaded ? totalVisible : '—'}</b>
@@ -675,6 +667,7 @@ export default function Dashboard({ user, logout, busy, message, expired }) {
             </select>
           </div>
         </footer>
+        </>}
       </div>
       {detail && <Detail device={detail} close={() => setDetail(null)} />}
     </div>
