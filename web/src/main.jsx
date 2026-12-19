@@ -33,8 +33,8 @@ function App() {
         setSession(null);
         setMessage('已退出登录。');
       } else {
-        const data = await result.json();
-        if (!data.user?.username || !data.csrfToken) throw new Error();
+        const { ok, data } = await result.json();
+        if (ok !== true || !data?.user?.username || !data.csrfToken) throw new Error();
         setSession(data);
         setMessage('');
       }
