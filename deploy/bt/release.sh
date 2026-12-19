@@ -1,0 +1,67 @@
+#!/bin/bash
+# Install this reviewed copy outside src. Never execute tracked hooks as root.
+set -euo pipefail
+umask 022
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+cd /opt/ykgo
+exec 9>/run/ykgo-release.lock
+flock -n 9 || { echo 'A release is in progress' >&2; exit 1; }
+app=(ykgo@api ykgo@ws ykgo@worker)
+activate() {
+    ln -s "$1" ".next.$$"
+    mv -Tf ".next.$$" bin
+}
+previous=$(readlink bin || :)
+if [[ "${1:-}" == rollback ]]; then
+    target=$(readlink previous)
+    [[ "$target" =~ ^releases/[a-f0-9]{40}$ && -x "$target/api" ]]
+    activate "$target"
+    systemctl restart "${app[@]}"
+    exit
+fi
+gitmain() { git -C src "$@"; }
+revision=$(gitmain rev-parse --verify refs/heads/main)
+[[ "$revision" =~ ^[a-f0-9]{40}$ && $(gitmain symbolic-ref HEAD) == refs/heads/main ]]
+[[ $(gitmain rev-parse refs/remotes/origin/main) == "$revision" ]]
+dest="releases/$revision"
+if [[ "$previous" == "$dest" ]]; then echo "Already active: $revision"; exit; fi
+if [[ -n "$previous" ]]; then
+    [[ "$previous" =~ ^releases/[a-f0-9]{40}$ ]]
+    gitmain merge-base --is-ancestor "${previous#releases/}" "$revision"
+fi
+stage=$(mktemp -d /opt/ykgo/build.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+chown ykbuild "$stage"
+sdk=$(cat /etc/ykgo/go-bin)
+build=(runuser -u ykbuild -- env -i HOME=/var/cache/ykbuild PATH=/usr/bin:/bin GOTOOLCHAIN=local GOMAXPROCS=2 CGO_ENABLED=0)
+gitmain archive "$revision" -- go.mod go.sum cmd pkg internal | "${build[@]}" tar -x -C "$stage"
+"${build[@]}" "$sdk" -C "$stage" build -p 2 -mod=readonly -buildvcs=false -trimpath -o "$stage/out/" ./cmd/api ./cmd/ws ./cmd/worker
+if [[ ! -d "$dest" ]]; then
+    tmp=$(mktemp -d releases/.incoming.XXXXXXXX)
+    for role in api ws worker; do
+        "${build[@]}" cat "$stage/out/$role" > "$tmp/$role"
+        chmod 755 "$tmp/$role"
+    done
+    chmod 755 "$tmp"
+    mv -T "$tmp" "$dest"
+fi
+[[ $(gitmain rev-parse refs/heads/main) == "$revision" ]] || { echo 'Revision changed, retry deployment'; exit 1; }
+umask 077
+backup=/var/backups/ykgo/$(date -u +%Y%m%dT%H%M%S)-$revision.dump
+runuser -u ykgo -- pg_dump -h /run/ykgo-pg -Fc ykgo > "$backup"
+pg_restore -l "$backup" >/dev/null
+runuser -u ykgo -- env -i YK_POSTGRES='postgres://ykgo@localhost/ykgo?host=/run/ykgo-pg&sslmode=disable' YK_SCHEMA=ykgo "$PWD/$dest/api" migrate
+if [[ -n "$previous" ]]; then ln -sfnT "$previous" previous; fi
+activate "$dest"
+if ! systemctl restart "${app[@]}"; then
+    if [[ -n "$previous" ]]; then
+        activate "$previous"
+        systemctl restart "${app[@]}"
+    else
+        systemctl stop "${app[@]}"
+        unlink bin
+    fi
+    echo 'Startup failed. Check logs; database was NOT rolled back.' >&2
+    exit 1
+fi
+echo "Published $revision"

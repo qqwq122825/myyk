@@ -130,7 +130,11 @@ func (Console) Setup(action string, mux *http.ServeMux, s *store.Stores) error {
 		if s.DB == nil {
 			return errors.New("YK_POSTGRES required")
 		}
-		if err := initAdmin(ctx, s, os.Stdin); err != nil {
+		name := os.Getenv("YK_INIT_USERNAME")
+		if name == "" {
+			name = "admin"
+		}
+		if err := initNamedAdmin(ctx, s, name, os.Stdin); err != nil {
 			return err
 		}
 		fmt.Println("admin created")

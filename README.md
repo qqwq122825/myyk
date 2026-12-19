@@ -14,6 +14,10 @@
 
 需要 Node、下方 Go 与数据库工具及相邻的 ../远控/device-console（含已安装的 node_modules）。启动时从原前端源码构建，不替换组件或样式，使用独立 PG、Redis 与 Cookie 名称。不要将演示口令用于正式环境。详见 [架构与边界](docs/architecture.md)。
 
+## 首次安装与更新
+
+[部署说明：本机 / 宝塔 / 更新与回退](docs/部署.md)。本机可直接执行 `./install`，隐藏输入密码；也可先 `./install configure` 填写用户名。三进程通过就绪检查后写入 `.local/install.lock` 并停止，`./install start` 前台运行。锁文件不存密码。服务器模式单独配置，不会从本机复制账号。
+
 ## 本地运行
 
 需要 Go 1.26+、make、PostgreSQL 16 工具（initdb / pg_ctl / psql）、redis-server 和 redis-cli。普通用户运行：
@@ -23,7 +27,7 @@ cd /path/to/ykgo  # 当前源码目录
 ./scripts/local.sh
 ```
 
-首次启动在终端隐藏输入本地 admin 口令（8–128 字符，无预设口令）；不是旧系统的账号。脚本在项目私有的 .local 下启动只走 Unix socket 的独立 PG 和 Redis、执行可重入迁移并启动三个进程。Ctrl+C 排空退出，PG 和私有对象持久化，Redis 临时状态不保留。适用于短、无空格的 ASCII 项目路径。若异常断电，请确认没有此项目进程占用后再处理 .local/running 锁。不要将 .local、配置、日志或口令提交到源码库。
+首次启动可指定超级管理员用户名（默认 admin），在终端隐藏输入口令（8–128 字符，无预设口令）；不是旧系统的账号。脚本在项目私有的 .local 下启动只走 Unix socket 的独立 PG 和 Redis、执行可重入迁移并启动三个进程。Ctrl+C 排空退出，PG 和私有对象持久化，Redis 临时状态不保留。适用于短、无空格的 ASCII 项目路径。若异常断电，请确认没有此项目进程占用后再处理 .local/running 锁。不要将 .local、配置、日志或口令提交到源码库。
 
 | 进程 | 默认回环端口 | 验证 |
 | --- | --- | --- |
@@ -53,7 +57,7 @@ bin/worker
 ```
 
 - JSON 或 YK_CONFIG，环境变量覆盖：YK_API、YK_WS（逗号分隔多监听地址）、YK_WORKER、YK_WORKERS、YK_QUEUE、YK_MAILBOX、YK_PING_SECONDS、YK_DRAIN_SECONDS、YK_POSTGRES、YK_REDIS。只接受 IP 回环监听。另有 YK_SCHEMA（默认 ykgo）、YK_ORIGINS（默认 http://127.0.0.1:5173 和 http://localhost:5173，逗号分隔）、YK_SECURE_COOKIES=true、YK_OBJECT_ROOT（绝对路径、专用目录，权限 0700）。通过环境传密，不要把连接串写入示例或命令历史。
-- PostgreSQL + pgxpool：账号、会话、批准、台账、事件与审计；按原 runtime 四个 SQL 文件及 schema_migrations 版本名执行，事务锁串行迁移。Redis：限流、90 秒在线租约，失效时不虚构在线数据。私有目录：仅在明确同意且有效的单次支持窗口内接收一张，经解码、重编码后保存。过期拒绝读取不等于物理擦除，清理和备份需独立治理。
+- PostgreSQL + pgxpool：账号、会话、批准、台账、事件与审计；按内嵌 SQL 文件及 schema_migrations 版本名执行，事务锁串行迁移。Redis：限流、90 秒在线租约，失效时不虚构在线数据。私有目录：仅在明确同意且有效的单次支持窗口内接收一张，经解码、重编码后保存。过期拒绝读取不等于物理擦除，清理和备份需独立治理。
 - 需要原数据时，先在备份恢复的隔离库上配置原 schema（通常为 console_auth）、匹配的 Redis 前缀和对象目录进行验证；不要对既有库执行 init-admin。没有把旧库当测试环境。只验证了原 Argon2id 参数的互认，未验证真实生产数据迁移。
 
 ## 接口兼容范围

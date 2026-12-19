@@ -1,0 +1,18 @@
+[Unit]
+Description=ykgo private Redis (ephemeral)
+
+[Service]
+User=redis
+Group=ykgo
+RuntimeDirectory=ykgo-redis
+RuntimeDirectoryMode=0750
+WorkingDirectory=/run/ykgo-redis
+ExecStart=/usr/bin/redis-server --port 0 --unixsocket /run/ykgo-redis/redis.sock --unixsocketperm 770 --save "" --appendonly no --maxmemory 128mb --maxmemory-policy noeviction
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -210,14 +210,15 @@ func editUser(q *request) (any, error) {
 		return nil, invalid
 	}
 	var c change
-	err := q.row(`SELECT username,role,parent_id::text,user_quota,enabled,expires_at FROM users u WHERE u.id=$3 AND
- ($1::text='superadmin' OR ($1='admin' AND role='user' AND parent_id=$2)) FOR UPDATE`, q.role, q.uid, id).Scan(&c.Name, &c.Role, &c.Parent, &c.Quota, &c.Enabled, &c.Expires)
+	err := q.row(`SELECT id::text,username,role,parent_id::text,user_quota,enabled,expires_at FROM users u WHERE u.id=$3 AND
+ ($1::text='superadmin' OR ($1='admin' AND role='user' AND parent_id=$2)) FOR UPDATE`, q.role, q.uid, id).Scan(&id, &c.Name, &c.Role, &c.Parent, &c.Quota, &c.Enabled, &c.Expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fail(404, "NOT_FOUND", "用户不存在或无管理权限")
 	}
 	if err != nil {
 		return nil, err
 	}
+	originalName := c.Name
 	var fields map[string]json.RawMessage
 	if q.Method == "DELETE" {
 		fields = map[string]json.RawMessage{"enabled": json.RawMessage("false")}
@@ -246,8 +247,8 @@ func editUser(q *request) (any, error) {
 	if q.role == "admin" && (c.Role != "user" || c.Parent == nil || *c.Parent != q.uid || c.Quota != 0) {
 		return nil, forbidden
 	}
-	if id == adminID && (c.Name != "admin" || c.Role != "superadmin" || c.Parent != nil || !c.Enabled || c.Expires != nil) {
-		return nil, fail(403, "PROTECTED_ADMIN", "内置 admin 不可变更")
+	if id == adminID && (c.Name != originalName || c.Role != "superadmin" || c.Parent != nil || !c.Enabled || c.Expires != nil) {
+		return nil, fail(403, "PROTECTED_ADMIN", "内置超级管理员不可变更")
 	}
 	if id != adminID && reserved(c.Name) {
 		return nil, fail(400, "INVALID_USERNAME", "用户名为系统保留名称")

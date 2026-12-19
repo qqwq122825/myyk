@@ -1,19 +1,24 @@
 #!/bin/bash
 # Start only this project's local development stack. Never read the old .env.
+set +x
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 schema=ykgo
 base="$(pwd -P)/.local"
-unset YK_DEMO_UI
+unset YK_DEMO_UI YK_INIT_USERNAME
+install_only=no
 if [[ "${1:-}" == --demo ]]; then
  base="$(pwd -P)/.demo"
  schema=ykgo_demo
  export YK_API=127.0.0.1:9180 YK_WS=127.0.0.1:9182 YK_WORKER=127.0.0.1:9183
  export YK_ORIGINS=http://127.0.0.1:9180,http://localhost:9180 YK_SECURE_COOKIES=false
  export YK_DEMO_UI="$base/ui"
+elif [[ "${1:-}" == --install ]]; then
+ install_only=yes
+ unset YK_ROUTING YK_OBJECT_BACKEND YK_TEST_POSTGRES
 elif [[ $# -ne 0 ]]; then
- echo "Usage: $0 [--demo]" >&2; exit 2
+ echo "Usage: $0 [--demo|--install]" >&2; exit 2
 fi
 if [[ -L "$base" ]]; then echo "Refusing a symlinked data directory" >&2; exit 1; fi
 mkdir -p "$base/objects"
@@ -56,19 +61,32 @@ started_pg=yes
 redis-server --port 0 --unixsocket "$base/cache.sock" --unixsocketperm 700 --dir "$base" --daemonize yes --pidfile "$base/cache.pid" --logfile "$base/cache.log" --save ""
 started_cache=yes
 bin/api migrate
-if [[ "$(psql -X -h "$base" -p 56071 -d postgres -Atc "select count(*) from $schema.users where username='admin'")" == 0 ]]; then
- if [[ -t 0 ]]; then
-   read -rs -p 'Set local admin password (8-128 characters): ' password
-   echo
-   printf '%s\n' "$password" | bin/api init-admin
-   unset password
- else
-   bin/api init-admin
+existing=$(psql -X -v ON_ERROR_STOP=1 -h "$base" -p 56071 -d postgres -Atc "SELECT username FROM $schema.users WHERE id='00000000-0000-0000-0000-000000000001' AND role='superadmin'")
+if [[ "$schema" == ykgo_demo ]]; then
+ if [[ -z "$existing" ]]; then
+   if [[ -t 0 ]]; then
+     IFS= read -rs -p 'Set demo admin password: ' password; echo
+     printf '%s\n' "$password" | bin/api init-admin
+     unset password
+   else
+     bin/api init-admin
+   fi
  fi
+else
+ source scripts/install-lib.sh
+ lock="$base/install.lock"
+ create_admin() { YK_INIT_USERNAME="$name" bin/api init-admin; }
+ ensure_admin "$existing"
 fi
 if [[ "$schema" == ykgo_demo ]]; then bin/api seed-demo; fi
 printf '%s\n' "$$" >"$base/running/pid"
 for role in api ws worker; do "bin/$role" & children+=("$!"); done
+if [[ "$schema" != ykgo_demo ]]; then
+ for role in api ws worker; do ./deploy/ready.sh "$role"; done
+ for p in "${children[@]}"; do kill -0 "$p"; done
+ if [[ ! -f "$lock" || "${state:-}" != ready ]]; then finish_lock; fi
+ if [[ "$install_only" == yes ]]; then echo '本地初始化完成，服务自检通过。用 ./install start 前台启动。'; exit 0; fi
+fi
 while true; do
  for p in "${children[@]}"; do
    if ! kill -0 "$p" 2>/dev/null; then echo "Service exited, stopping local stack" >&2; exit 1; fi

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch local fast-forward updates of main (no fetch)
+
+[Path]
+PathChanged=/opt/ykgo/src/.git/logs/refs/heads/main
+Unit=ykgo-deploy.service
+
+[Install]
+WantedBy=multi-user.target

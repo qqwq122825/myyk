@@ -1,0 +1,11 @@
+[Unit]
+Description=Build and publish the checked out ykgo main revision
+Wants=ykgo-pg.service ykgo-redis.service
+After=network-online.target ykgo-pg.service ykgo-redis.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ykgo/deploy/release.sh
+TimeoutStartSec=30min
+Nice=10
+UMask=0022

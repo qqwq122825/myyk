@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# No code or password is read from the lock as shell syntax.
+set +x
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+source scripts/install-lib.sh
+case "${1:-init}" in
+  server) shift; exec bash deploy/bt/bootstrap.sh "$@" ;;
+  init|configure|start|status) ;;
+  *) die '用法: ./install [configure|init|start|status|server]' ;;
+esac
+[[ $# -le 1 && $EUID -ne 0 ]] || die '本地模式请用普通用户执行，不要 sudo。'
+base="$PWD/.local"
+[[ ! -L "$base" ]] || die '拒绝使用符号链接目录'
+lock="$base/install.lock"
+case "${1:-init}" in
+  status) show_lock; exit ;;
+  start) exec ./scripts/local.sh ;;
+  configure) mkdir -p "$base"; chmod 700 "$base"; new_lock; exit ;;
+esac
+if [[ -e "$lock" || -L "$lock" ]]; then
+  read_lock
+  if [[ "$state" == ready ]]; then show_lock; exit 0; fi
+fi
+for cmd in go make psql pg_ctl initdb redis-server redis-cli curl; do
+    command -v "$cmd" >/dev/null || die "缺少依赖：$cmd，见 docs/部署.md"
+done
+exec ./scripts/local.sh --install

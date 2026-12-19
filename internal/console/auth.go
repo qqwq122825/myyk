@@ -65,6 +65,13 @@ func digest(s string) string { v := sha256.Sum256([]byte(s)); return hex.EncodeT
 func same(a, b string) bool  { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 func initAdmin(ctx context.Context, s *store.Stores, in io.Reader) error {
+	return initNamedAdmin(ctx, s, "admin", in)
+}
+
+func initNamedAdmin(ctx context.Context, s *store.Stores, name string, in io.Reader) error {
+	if !username.MatchString(name) || (name != "admin" && reserved(name)) {
+		return errors.New("invalid or reserved administrator name")
+	}
 	b, err := io.ReadAll(io.LimitReader(in, 1024))
 	p := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
 	if err != nil || !length(p, 8, 128) || strings.ContainsAny(p, "\r\n") {
@@ -75,8 +82,10 @@ func initAdmin(ctx context.Context, s *store.Stores, in io.Reader) error {
 		return missingDB
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, "INSERT INTO users(id,username,password_hash,role,apk_id) VALUES($1,'admin',$2,'superadmin',1)", adminID, hashPassword(p))
-	if err != nil {
+	tag, err := tx.Exec(ctx, `INSERT INTO users(id,username,password_hash,role,apk_id)
+        SELECT $1,$2,$3,'superadmin',1 WHERE NOT EXISTS (SELECT 1 FROM users)`,
+		adminID, name, hashPassword(p))
+	if err != nil || tag.RowsAffected() != 1 {
 		return errors.New("admin not created; check migrations or existing account")
 	}
 	return tx.Commit(ctx)
