@@ -1,0 +1,40 @@
+package platform
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestConfig(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "cfg.json")
+	if err := os.WriteFile(name, []byte(`{"workers":5,"mailbox":4}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("YK_WORKERS", "3")
+	t.Setenv("YK_API", "127.0.0.1:9101")
+	c, err := Load(name)
+	if err != nil || c.Workers != 3 || c.Mailbox != 4 {
+		t.Fatal(err)
+	}
+	t.Setenv("YK_API", "0.0.0.0:9000")
+	if _, err = Load(name); err == nil {
+		t.Fatal("not loopback")
+	}
+}
+
+func TestHealthVsReady(t *testing.T) {
+	mux := http.NewServeMux()
+	NewMetrics().Mount(mux, func(context.Context) error { return errors.New("offline") })
+	for path, want := range map[string]int{"/healthz": 200, "/readyz": 503, "/metrics": 200} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != want {
+			t.Fatal(path, w.Code)
+		}
+	}
+}

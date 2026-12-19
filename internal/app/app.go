@@ -1,0 +1,163 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"ykgo.local/core/internal/conn"
+	"ykgo.local/core/internal/module"
+	"ykgo.local/core/internal/platform"
+	"ykgo.local/core/internal/queue"
+	"ykgo.local/core/internal/store"
+)
+
+type Setup interface {
+	Setup(string, *http.ServeMux, *store.Stores) error
+	Ready(context.Context, *store.Stores) error
+}
+
+func Main(role string, setup Setup) {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("role", role))
+	if err := run(role, setup); err != nil {
+		slog.Error("stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(role string, setup Setup) error {
+	config := flag.String("config", os.Getenv("YK_CONFIG"), "JSON config path")
+	flag.Parse()
+	cfg, err := platform.Load(*config)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	schema := os.Getenv("YK_SCHEMA")
+	if schema == "" {
+		schema = "ykgo"
+	}
+	s, err := store.Open(ctx, cfg.Postgres, cfg.Redis, schema)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	mux := http.NewServeMux()
+	if setup != nil {
+		if err = setup.Setup(flag.Arg(0), mux, s); err != nil {
+			return err
+		}
+		if flag.Arg(0) != "" {
+			return nil
+		}
+	} else if flag.NArg() > 0 {
+		return errors.New("unexpected argument")
+	}
+	metrics := platform.NewMetrics()
+	var ready atomic.Bool
+	metrics.Mount(mux, func(ctx context.Context) error {
+		if !ready.Load() {
+			return errors.New("draining")
+		}
+		if setup != nil {
+			if err := setup.Ready(ctx, s); err != nil {
+				return err
+			}
+		}
+		return s.Ping(ctx)
+	})
+	var drain func(context.Context) error
+	mods := module.Registered()
+	var addr string
+	switch role {
+	case "api":
+		addr = cfg.API
+		for _, mod := range mods {
+			mod.Routes(mux)
+		}
+	case "ws":
+		addr = cfg.WS
+		h, err := conn.New(mods, metrics, cfg.Mailbox, cfg.Ping())
+		if err != nil {
+			return err
+		}
+		mux.Handle("GET /ws", h)
+		drain = h.Shutdown
+	case "worker":
+		addr = cfg.Worker
+		var jobs []module.JobSpec
+		for _, mod := range mods {
+			jobs = append(jobs, mod.Jobs()...)
+		}
+		p, err := queue.New(cfg.Workers, cfg.Queue, jobs, metrics)
+		if err != nil {
+			return err
+		}
+		drain = p.Shutdown
+	default:
+		return errors.New("unknown role")
+	}
+	var seq atomic.Uint64
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := fmt.Sprintf("%s-%d", role, seq.Add(1))
+		w.Header().Set("X-Request-ID", id)
+		if !ready.Load() && r.URL.Path != "/healthz" && r.URL.Path != "/metrics" {
+			http.Error(w, "draining", 503)
+			return
+		}
+		mux.ServeHTTP(w, r)
+		if role == "api" {
+			slog.Info("request", "request_id", id, "method", r.Method, "pattern", r.Pattern)
+		}
+	})
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
+	var listeners []net.Listener
+	for _, a := range strings.Split(addr, ",") {
+		l, err := net.Listen("tcp", a)
+		if err != nil {
+			for _, v := range listeners {
+				v.Close()
+			}
+			if drain != nil {
+				_ = drain(context.Background())
+			}
+			return err
+		}
+		listeners = append(listeners, l)
+	}
+	ready.Store(true)
+	errs := make(chan error, len(listeners))
+	for _, l := range listeners {
+		go func() { errs <- server.Serve(l) }()
+	}
+	slog.Info("listening", "addr", addr)
+	select {
+	case <-ctx.Done():
+	case err = <-errs:
+	}
+	ready.Store(false)
+	timeout, cancel := context.WithTimeout(context.Background(), cfg.Drain())
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() { finished <- server.Shutdown(timeout) }()
+	if drain != nil {
+		err = errors.Join(err, drain(timeout))
+	}
+	if e := <-finished; e != nil {
+		server.Close()
+		err = errors.Join(err, e)
+	}
+	slog.Info("shutdown", "drained", err == nil)
+	return err
+}

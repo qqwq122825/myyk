@@ -1,0 +1,9 @@
+.PHONY: build test compare
+build:
+	mkdir -p bin
+	go build -trimpath -o bin/ ./cmd/...
+test:
+	go vet ./...
+	go test -race -count=1 ./...
+compare:
+	./scripts/compare.sh "$(LEGACY)"

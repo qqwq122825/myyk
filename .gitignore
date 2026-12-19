@@ -1,0 +1,9 @@
+.DS_Store
+/bin/
+/.local/
+/config.json
+.env
+*.log
+__pycache__/
+.ruff_cache/
+/.demo/

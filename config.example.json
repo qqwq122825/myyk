@@ -1,0 +1,10 @@
+{
+  "api": "127.0.0.1:9101",
+  "ws": "127.0.0.1:9102",
+  "worker": "127.0.0.1:9103",
+  "workers": 4,
+  "queue": 256,
+  "mailbox": 8,
+  "ping_seconds": 15,
+  "drain_seconds": 10
+}

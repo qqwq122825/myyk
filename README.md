@@ -1,0 +1,74 @@
+# ykgo · Go 后端
+
+针对原 FastAPI 实际提供的 HTTP 接口与安全 MDM v1 契约。运行时不依赖 Python。不导入旧配置、账号、会话、数据库或私有文件。默认只是本机开发服务，**启动不会把旧 UI 的流量切过来**。
+
+## 演示站（独立于常规 Go 模式）
+
+入口 [http://127.0.0.1:9180/](http://127.0.0.1:9180/)。使用演示库内的 admin 登录。点击 **DEMO-001** 打开原版设备控制面板；点击 **用户 → 添加用户** 创建真实的本地账号。演示操作不连接任何实际终端。原前端目录、旧后端及原库不变。
+
+```sh
+./scripts/democtl.sh status
+./scripts/democtl.sh start   # 未运行时启动；首次提示设置 admin 口令
+./scripts/democtl.sh stop    # 另一个终端停止本演示实例
+```
+
+需要 Node、下方 Go 与数据库工具及相邻的 ../远控/device-console（含已安装的 node_modules）。启动时从原前端源码构建，不替换组件或样式，使用独立 PG、Redis 与 Cookie 名称。不要将演示口令用于正式环境。详见 [架构与边界](docs/architecture.md)。
+
+## 本地运行
+
+需要 Go 1.26+、make、PostgreSQL 16 工具（initdb / pg_ctl / psql）、redis-server 和 redis-cli。普通用户运行：
+
+```sh
+cd /Users/xxx/Documents/ykgo
+./scripts/local.sh
+```
+
+首次启动在终端隐藏输入本地 admin 口令（8–128 字符，无预设口令）；不是旧系统的账号。脚本在项目私有的 .local 下启动只走 Unix socket 的独立 PG 和 Redis、执行可重入迁移并启动三个进程。Ctrl+C 排空退出，PG 和私有对象持久化，Redis 临时状态不保留。适用于短、无空格的 ASCII 项目路径。若异常断电，请确认没有此项目进程占用后再处理 .local/running 锁。不要将 .local、配置、日志或口令提交到源码库。
+
+| 进程 | 默认回环端口 | 验证 |
+| --- | --- | --- |
+| API | 9101 | GET /echo?q=hello、/api/v1/... |
+| WS | 9102 | /ws，仅通用二进制 echo，不接入设备控制业务 |
+| Worker | 9103 | 启动即运行 echo.tick，每 10 秒执行一次 |
+| sim | 不监听 | bin/sim -ports 9102 -n 100 -qps 1000 -duration 10s |
+
+每个服务提供 /healthz、/readyz、/metrics。API 无 PG、无 Redis、缺主要表时不就绪；WS/Worker 检查配置的依赖。日志为 JSON，记录 request_id，WS 关联 conn_id 的明细为 debug；不写请求体和凭证。
+
+### 不改 UI 的切换方式
+
+原 UI **默认模式**把 /api 和 /healthz 代理到 127.0.0.1:8000。目前该地址仍由 Python 使用。联调时先在原终端手动停 Python，确认 8000 空闲，再在这里执行 `YK_API=127.0.0.1:8000 ./scripts/local.sh`。沿用原 Vite 默认模式，不要使用另一路由到 8001 的可选 go 查询模式。独立库请使用新口令重新登录。回退时先退出 Go，再按旧工程方式启动 FastAPI；没有需要撤销的 UI 变更。没有自动复制旧数据，也没有自动切换、关闭任何旧服务。
+
+### 手动装配
+
+```sh
+make build
+# 在当前 shell 预先配置 YK_POSTGRES、YK_REDIS、YK_SCHEMA 和 YK_OBJECT_ROOT
+bin/api migrate
+# 仅首次新库，使用受保护的标准输入；不接受命令行口令，不覆盖既有 admin
+# bin/api init-admin < 仅自己可读的单行口令文件
+bin/api -config config.example.json
+# 另开两个终端
+bin/ws
+bin/worker
+```
+
+- JSON 或 YK_CONFIG，环境变量覆盖：YK_API、YK_WS（逗号分隔多监听地址）、YK_WORKER、YK_WORKERS、YK_QUEUE、YK_MAILBOX、YK_PING_SECONDS、YK_DRAIN_SECONDS、YK_POSTGRES、YK_REDIS。只接受 IP 回环监听。另有 YK_SCHEMA（默认 ykgo）、YK_ORIGINS（默认 http://127.0.0.1:5173 和 http://localhost:5173，逗号分隔）、YK_SECURE_COOKIES=true、YK_OBJECT_ROOT（绝对路径、专用目录，权限 0700）。通过环境传密，不要把连接串写入示例或命令历史。
+- PostgreSQL + pgxpool：账号、会话、批准、台账、事件与审计；按原 runtime 四个 SQL 文件及 schema_migrations 版本名执行，事务锁串行迁移。Redis：限流、90 秒在线租约，失效时不虚构在线数据。私有目录：仅在明确同意且有效的单次支持窗口内接收一张，经解码、重编码后保存。过期拒绝读取不等于物理擦除，清理和备份需独立治理。
+- 需要原数据时，先在备份恢复的隔离库上配置原 schema（通常为 console_auth）、匹配的 Redis 前缀和对象目录进行验证；不要对既有库执行 init-admin。没有把旧库当测试环境。只验证了原 Argon2id 参数的互认，未验证真实生产数据迁移。
+
+## 接口兼容范围
+
+接口前缀 /api/v1，成功 JSON 为 ok/data，失败为 ok/error（code、message），204/304 无正文。以 tests/replay.py 为可执行示例。
+
+- POST auth/login，GET auth/session，POST auth/logout。沿用 console_session（HttpOnly）、console_csrf、Origin 与 X-CSRF-Token；会话 12 小时，失败窗口 15 分钟、10 次。用户注册是管理员 POST users 开户，**没有匿名注册**。支持角色、所属、有效期、默认 5 名直属普通用户配额、停用、会话撤销、查询和 CSV。
+- devices 列表、limit/after 游标、详情、备注、分组、归属、清理离线、导出。按当前授权范围过滤。清理离线对已登记设备看实时租约；跨归属时失效旧支持窗口。未移植可选 go-inventory 的 view=table，原 Python 默认模式不需要它。
+- enrollments 批准和撤销；client/register 需一次性批准、匹配 UID 与明确同意，注册重试不返还旧令牌。client/online、state、event、config，健康字段白名单、事件幂等、ETag。设备撤销、申请/结束支持、查看者刷新/关闭、前台同意或拒绝、单张非敏感图片提交及授权读取。图片读取额外限定申请者；未做真机验证，不包含屏幕采集客户端或远程输入。未实现其他草案协议。
+- 兼容性测试覆盖代表性成功与错误路径，并非每个非法输入、错误文案、时间字符串、CSV 字节或旧会话都做了逐字节比对。不应直接当作生产切换凭据。
+
+## 扩展与验证
+
+- HTTP 兼容层在 internal/console，由 cmd/api 装配；不把业务表名写进 platform、conn 或 store。通用扩展按 internal/module/echo 实现 Module，包初始化调用 module.Register，在目标 main 匿名导入。重复名字和指令拒绝；模块不得互相导入。
+- WS：每个已升级连接一个常驻 goroutine；定时读截止点在帧解析之下处理唤醒、ping 和 pong，只有持有者写 socket。按连接的有界 channel 满时淘汰最旧帧。仅合并已缓冲的数据，不等下一条消息；固定读缓冲和消息区通过 sync.Pool 复用。线上格式为二进制 `名称 + LF + 不透明字节`，总长 ≤4096 字节，见 pkg/wire。Payload 只借用至回调结束，保留须复制；Send 拷贝后入队。回调不可阻塞。连接对象不跨用户复用。
+- Worker 为进程内有界队列，任务需响应 context 取消。超时按次、限次退避重试，停机先停止调度再排空。非跨进程持久队列，不保证崩溃恢复。
+- PromQL：`rate(yk_messages_out_total[1m])`、`histogram_quantile(0.99, sum by (le) (rate(yk_dispatch_seconds_bucket[5m])))`；后者为服务器分发时间，非 RTT。另有 yk_connections、yk_queue_depth、yk_dropped_total、yk_pong_timeouts_total、yk_jobs_total。
+- `make test` 运行 vet 和 race 测试；`make compare LEGACY=../远控/backend` 仅测试时依赖旧工程 .venv，用临时 PG、Redis、随机口令与两个隔离 schema 对照 HTTP 行为。详见 [基准](docs/benchmark.md) 和 [验收记录](verification/VERIFICATION.txt)。
