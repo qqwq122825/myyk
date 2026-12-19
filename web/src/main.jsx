@@ -63,7 +63,7 @@ function App() {
 
   return <>
     <aside>
-      <div className="brand">
+      <div className="login-brand">
         <svg viewBox="0 0 40 36" aria-hidden="true">
           <path fill="white" d="M0 2h10l14 19-5 7z" />
           <path fill="#7ce6c6" d="M30 2h10L24 23v12H15V22z" />
