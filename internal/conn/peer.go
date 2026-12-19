@@ -3,6 +3,7 @@ package conn
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -28,7 +29,12 @@ type peer struct {
 	hub             *Hub
 	id              string
 	out             chan []byte
-	done            chan struct{}
+	ctx             context.Context
+	cancel          context.CancelFunc
+	closing         atomic.Pointer[[]byte]
+	ep              *endpoint
+	ping            time.Duration
+	idle            time.Time
 	closed, reading atomic.Bool
 	senders         atomic.Int32
 	// Only the connection goroutine accesses the following fields.
@@ -38,12 +44,12 @@ type peer struct {
 }
 
 func (c *peer) ID() string            { return c.id }
-func (c *peer) Done() <-chan struct{} { return c.done }
+func (c *peer) Done() <-chan struct{} { return c.ctx.Done() }
 func (c *peer) finish() {
 	if c.closed.Swap(true) {
 		return
 	}
-	close(c.done)
+	c.cancel()
 	for c.senders.Load() != 0 {
 		runtime.Gosched()
 	}
@@ -75,16 +81,19 @@ func packet(f wire.Frame) ([]byte, error) {
 }
 
 func (c *peer) Send(f wire.Frame) error {
-	if c.hub.routes[f.Command] == nil {
+	if c.ep != nil || c.hub.routes[f.Command] == nil {
 		return wire.ErrFrame
 	}
 	b, err := packet(f)
 	if err != nil {
 		return err
 	}
+	return c.enqueue(b)
+}
+func (c *peer) enqueue(b []byte) error {
 	c.senders.Add(1)
 	defer c.senders.Add(-1)
-	if c.closed.Load() {
+	if c.closed.Load() || c.closing.Load() != nil {
 		return net.ErrClosed
 	}
 	for {
@@ -165,6 +174,9 @@ func (c *peer) flush() error {
 }
 
 func (c *peer) tick(now time.Time) error {
+	if !c.idle.IsZero() && !now.Before(c.idle) {
+		return os.ErrDeadlineExceeded
+	}
 	if now.Before(c.next) {
 		return nil
 	}
@@ -180,19 +192,19 @@ func (c *peer) tick(now time.Time) error {
 	if err := wsutil.WriteServerMessage(c.socket, ws.OpPing, c.token[:]); err != nil {
 		return err
 	}
-	c.next = now.Add(c.hub.ping)
-	return c.socket.SetReadDeadline(c.next)
+	c.next = now.Add(c.ping)
+	return c.socket.SetReadDeadline(c.deadline())
 }
 
 // Read handles deadline wakes below the frame parser: even a partial header
 // survives an outbound notification or a heartbeat tick.
 func (c *peer) Read(p []byte) (int, error) {
-	for !c.hub.stopping.Load() {
+	for !c.hub.stopping.Load() && c.closing.Load() == nil {
 		if err := c.tick(time.Now()); err != nil {
 			return 0, err
 		}
 		c.reading.Store(true)
-		if c.hub.stopping.Load() {
+		if c.hub.stopping.Load() || c.closing.Load() != nil {
 			c.reading.Store(false)
 			break
 		}
@@ -206,7 +218,7 @@ func (c *peer) Read(p []byte) (int, error) {
 		n, err := c.socket.Read(p)
 		c.reading.Store(false)
 		if n == 0 && errors.Is(err, os.ErrDeadlineExceeded) {
-			if err = c.socket.SetReadDeadline(c.next); err != nil {
+			if err = c.socket.SetReadDeadline(c.deadline()); err != nil {
 				return 0, err
 			}
 			continue
@@ -276,21 +288,33 @@ func (c *peer) run(initial []byte) error {
 	if len(initial) > 0 {
 		src = io.MultiReader(bytes.NewReader(initial), br)
 	}
-	r := wsutil.Reader{Source: src, State: ws.StateServerSide, MaxFrameSize: wire.MaxSize, OnIntermediate: c.control}
+	limit := int64(wire.MaxSize)
+	if c.ep != nil {
+		// Control frames (e.g. pong tokens) may exceed a tiny module limit.
+		limit = max(125, c.ep.MaxFrameBytes)
+		if c.ep.ReadTimeout > 0 {
+			c.idle = time.Now().Add(c.ep.ReadTimeout)
+		}
+	}
+	r := wsutil.Reader{Source: src, State: ws.StateServerSide, MaxFrameSize: limit, OnIntermediate: c.control}
 	// Stagger the first ping after mass reconnects; subsequent deadlines
 	// still give every peer the full interval to respond.
-	initialDelay := c.hub.ping/8 + time.Duration(rand.Int64N(int64(c.hub.ping-c.hub.ping/8)))
+	initialDelay := c.ping/8 + time.Duration(rand.Int64N(int64(c.ping-c.ping/8)))
 	c.next = time.Now().Add(initialDelay)
-	if err := c.socket.SetReadDeadline(c.next); err != nil {
+	if err := c.socket.SetReadDeadline(c.deadline()); err != nil {
 		return err
 	}
-	for _, m := range c.hub.mods {
-		m.OnWSConnect(c)
+	if c.ep == nil {
+		for _, m := range c.hub.mods {
+			m.OnWSConnect(c)
+		}
+	} else if c.ep.OnConnect != nil {
+		c.ep.OnConnect(c)
 	}
 	if err := c.flush(); err != nil {
 		return err
 	}
-	for !c.hub.stopping.Load() {
+	for !c.hub.stopping.Load() && c.closing.Load() == nil {
 		if err := c.tick(time.Now()); err != nil {
 			return err
 		}
@@ -301,21 +325,27 @@ func (c *peer) run(initial []byte) error {
 				if err = c.flush(); err == nil {
 					err = c.control(h, &r)
 				}
-			case h.OpCode == ws.OpBinary:
+			case c.ep != nil && (h.OpCode == ws.OpBinary || (h.OpCode == ws.OpText && c.ep.TextFrames)):
+				err = c.dispatch(h.OpCode, &r)
+			case c.ep == nil && h.OpCode == ws.OpBinary:
 				err = c.message(&r, br)
 			default:
-				return c.write(ws.CompiledCloseUnsupportedData)
+				err = wireUnsupported
 			}
 		}
 		if err != nil {
-			if c.hub.stopping.Load() {
+			if c.hub.stopping.Load() || c.closing.Load() != nil {
 				break
 			}
 			switch {
+			case errors.Is(err, invalidText):
+				return errors.Join(err, c.write(ws.CompiledCloseInvalidFramePayloadData))
+			case errors.Is(err, wireUnsupported):
+				return errors.Join(err, c.write(ws.CompiledCloseUnsupportedData))
 			case errors.Is(err, wire.ErrFrame):
-				return c.write(ws.CompiledClosePolicyViolation)
+				return errors.Join(err, c.write(ws.CompiledClosePolicyViolation))
 			case errors.Is(err, wsutil.ErrFrameTooLarge):
-				return c.write(ws.CompiledCloseMessageTooBig)
+				return errors.Join(err, c.write(ws.CompiledCloseMessageTooBig))
 			}
 			return err
 		}
@@ -323,6 +353,9 @@ func (c *peer) run(initial []byte) error {
 	c.finish()
 	if err := c.flush(); err != nil {
 		return err
+	}
+	if b := c.closing.Load(); b != nil {
+		return c.write(*b)
 	}
 	return c.write(ws.CompiledCloseGoingAway)
 }

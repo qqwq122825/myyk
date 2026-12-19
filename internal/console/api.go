@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"ykgo.local/core/internal/module"
 	"ykgo.local/core/internal/platform"
 	"ykgo.local/core/internal/store"
 )
@@ -118,7 +119,7 @@ func (Console) Setup(action string, mux *http.ServeMux, s *store.Stores) error {
 		if err != nil {
 			return err
 		}
-		if platform.Migrate(ctx, s, dir) != nil {
+		if platform.Migrate(ctx, s, dir, module.Registered()...) != nil {
 			return errors.New("migration failed: check YK_POSTGRES, schema and grants")
 		}
 		fmt.Println("migrations ready")

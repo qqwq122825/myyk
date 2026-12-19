@@ -19,7 +19,7 @@
 需要 Go 1.26+、make、PostgreSQL 16 工具（initdb / pg_ctl / psql）、redis-server 和 redis-cli。普通用户运行：
 
 ```sh
-cd /Users/xxx/Documents/ykgo
+cd /path/to/ykgo  # 当前源码目录
 ./scripts/local.sh
 ```
 
@@ -28,7 +28,7 @@ cd /Users/xxx/Documents/ykgo
 | 进程 | 默认回环端口 | 验证 |
 | --- | --- | --- |
 | API | 9101 | GET /echo?q=hello、/api/v1/... |
-| WS | 9102 | /ws，仅通用二进制 echo，不接入设备控制业务 |
+| WS | 9102 | /ws，兼容原二进制 echo；另有 /echo/ws 文本及二进制回显，不接入设备控制业务 |
 | Worker | 9103 | 启动即运行 echo.tick，每 10 秒执行一次 |
 | sim | 不监听 | bin/sim -ports 9102 -n 100 -qps 1000 -duration 10s |
 
@@ -67,8 +67,18 @@ bin/worker
 
 ## 扩展与验证
 
+### 模块接入
+
+- 在目标进程中注册 Module。启动时先调用 Init(Deps)，再挂载路由或启动任务。Deps 共享 PG 与 Redis 客户端，未配置即为 nil，模块不要关闭它们。Config 只读取当前模块的字符串配置，例如 JSON 中的 `"modules":{"echo":{"label":"local"}}`。Metrics("http_requests") 在 Echo 下对应 `yk_module_echo_http_requests_total`。
+- 每个模块使用独立 Router。Use 只影响此后注册的路由，Group("/v1") 继承分组创建时的中间件。支持方法与路径参数，如 `POST /items/{id}`。GET /echo?q=hello 仍返回 hello，新增 X-Echo-Module 响应头。
+- WSModule 可选。WebSockets 中用 Upgrade 注册路径，Accept 在升级前读取请求并可拒绝；禁止浏览器 Origin 的规则仍然优先。/echo/ws 回显文本和二进制，单条消息含分片共 ≤64 KiB；路径上限可设 1 字节到 1 MiB。ReadTimeout 为完整应用消息的空闲超时，0 表示只检查心跳。关闭后取消连接上下文并触发 OnClose。自定义路径用 SendText / SendBinary，原 /ws 通过 WireModule 和 Send 保留。
+- Workers 中 Every 为 0 的常驻任务各占一个并发槽，返回后退避重启；有周期任务时至少再留一个槽。Timeout 必须为正值，Run 必须响应取消。
+- 运行 bin/api migrate 时，先运行原 SQL，再按注册顺序和模块声明顺序运行 Migrations，版本键为 模块名/版本。共享事务，失败整批回滚；已应用版本跳过。Echo 示例新增 echo/001.sql 和空表 echo_events。源码回滚不会自动删除数据库表或版本记录。仅在一次性数据库上设置 YK_TEST_POSTGRES 可启用 TestMigrationTransaction。
+
+### 实现与测试
+
 - HTTP 兼容层在 internal/console，由 cmd/api 装配；不把业务表名写进 platform、conn 或 store。通用扩展按 internal/module/echo 实现 Module，包初始化调用 module.Register，在目标 main 匿名导入。重复名字和指令拒绝；模块不得互相导入。
-- WS：每个已升级连接一个常驻 goroutine；定时读截止点在帧解析之下处理唤醒、ping 和 pong，只有持有者写 socket。按连接的有界 channel 满时淘汰最旧帧。仅合并已缓冲的数据，不等下一条消息；固定读缓冲和消息区通过 sync.Pool 复用。线上格式为二进制 `名称 + LF + 不透明字节`，总长 ≤4096 字节，见 pkg/wire。Payload 只借用至回调结束，保留须复制；Send 拷贝后入队。回调不可阻塞。连接对象不跨用户复用。
+- WS：每个已升级连接一个常驻 goroutine；定时读截止点在帧解析之下处理唤醒、ping 和 pong，只有持有者写 socket。按连接的有界 channel 满时淘汰最旧帧。仅合并已缓冲的数据，不等下一条消息；固定读缓冲和消息区通过 sync.Pool 复用。原 /ws 格式为二进制 `名称 + LF + 不透明字节`，总长 ≤4096 字节，见 pkg/wire。Payload 只借用至回调结束，保留须复制；Send 拷贝后入队。回调不可阻塞。连接对象不跨用户复用。
 - Worker 为进程内有界队列，任务需响应 context 取消。超时按次、限次退避重试，停机先停止调度再排空。非跨进程持久队列，不保证崩溃恢复。
 - PromQL：`rate(yk_messages_out_total[1m])`、`histogram_quantile(0.99, sum by (le) (rate(yk_dispatch_seconds_bucket[5m])))`；后者为服务器分发时间，非 RTT。另有 yk_connections、yk_queue_depth、yk_dropped_total、yk_pong_timeouts_total、yk_jobs_total。
 - `make test` 运行 vet 和 race 测试；`make compare LEGACY=../远控/backend` 仅测试时依赖旧工程 .venv，用临时 PG、Redis、随机口令与两个隔离 schema 对照 HTTP 行为。详见 [基准](docs/benchmark.md) 和 [验收记录](verification/VERIFICATION.txt)。

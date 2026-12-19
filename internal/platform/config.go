@@ -13,16 +13,17 @@ import (
 )
 
 type Config struct {
-	API          string `json:"api"`
-	WS           string `json:"ws"`
-	Worker       string `json:"worker"`
-	Postgres     string `json:"postgres"`
-	Redis        string `json:"redis"`
-	Workers      int    `json:"workers"`
-	Queue        int    `json:"queue"`
-	Mailbox      int    `json:"mailbox"`
-	PingSeconds  int    `json:"ping_seconds"`
-	DrainSeconds int    `json:"drain_seconds"`
+	Modules      map[string]map[string]string `json:"modules"`
+	API          string                       `json:"api"`
+	WS           string                       `json:"ws"`
+	Worker       string                       `json:"worker"`
+	Postgres     string                       `json:"postgres"`
+	Redis        string                       `json:"redis"`
+	Workers      int                          `json:"workers"`
+	Queue        int                          `json:"queue"`
+	Mailbox      int                          `json:"mailbox"`
+	PingSeconds  int                          `json:"ping_seconds"`
+	DrainSeconds int                          `json:"drain_seconds"`
 }
 
 func Load(path string) (Config, error) {

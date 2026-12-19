@@ -53,6 +53,11 @@ func run(role string, setup Setup) error {
 		return err
 	}
 	defer s.Close()
+	metrics := platform.NewMetrics()
+	mods := module.Registered()
+	if err := initModules(mods, cfg, s, metrics); err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
 	if setup != nil {
 		if err = setup.Setup(flag.Arg(0), mux, s); err != nil {
@@ -64,7 +69,6 @@ func run(role string, setup Setup) error {
 	} else if flag.NArg() > 0 {
 		return errors.New("unexpected argument")
 	}
-	metrics := platform.NewMetrics()
 	var ready atomic.Bool
 	metrics.Mount(mux, func(ctx context.Context) error {
 		if !ready.Load() {
@@ -78,13 +82,12 @@ func run(role string, setup Setup) error {
 		return s.Ping(ctx)
 	})
 	var drain func(context.Context) error
-	mods := module.Registered()
 	var addr string
 	switch role {
 	case "api":
 		addr = cfg.API
 		for _, mod := range mods {
-			mod.Routes(mux)
+			mod.Routes(module.NewRouter(mux))
 		}
 	case "ws":
 		addr = cfg.WS
@@ -93,14 +96,17 @@ func run(role string, setup Setup) error {
 			return err
 		}
 		mux.Handle("GET /ws", h)
+		if err := h.Mount(mux, mods); err != nil {
+			return err
+		}
 		drain = h.Shutdown
 	case "worker":
 		addr = cfg.Worker
-		var jobs []module.JobSpec
+		var jobs []module.Worker
 		for _, mod := range mods {
-			jobs = append(jobs, mod.Jobs()...)
+			jobs = append(jobs, mod.Workers()...)
 		}
-		p, err := queue.New(cfg.Workers, cfg.Queue, jobs, metrics)
+		p, err := queue.NewWorkers(cfg.Workers, cfg.Queue, jobs, metrics)
 		if err != nil {
 			return err
 		}
