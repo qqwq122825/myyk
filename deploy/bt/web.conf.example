@@ -1,0 +1,11 @@
+# Replace only the original location = / block; keep API and ACME settings.
+location = / {
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+    proxy_pass http://127.0.0.1:9110;
+}
+location ^~ /ykgo/ {
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+    proxy_pass http://127.0.0.1:9110;
+}

@@ -35,12 +35,22 @@ chown ykbuild "$stage"
 sdk=$(cat /etc/ykgo/go-bin)
 build=(runuser -u ykbuild -- env -i HOME=/var/cache/ykbuild PATH=/usr/bin:/bin GOTOOLCHAIN=local GOMAXPROCS=2 CGO_ENABLED=0)
 gitmain archive "$revision" -- go.mod go.sum cmd pkg internal | "${build[@]}" tar -x -C "$stage"
-"${build[@]}" "$sdk" -C "$stage" build -p 2 -mod=readonly -buildvcs=false -trimpath -o "$stage/out/" ./cmd/api ./cmd/ws ./cmd/worker
+"${build[@]}" "$sdk" -C "$stage" build -p 2 -mod=readonly -buildvcs=false -trimpath -o "$stage/out/" ./cmd/api ./cmd/ws ./cmd/worker ./cmd/web
 if [[ ! -d "$dest" ]]; then
     tmp=$(mktemp -d releases/.incoming.XXXXXXXX)
     for role in api ws worker; do
         "${build[@]}" cat "$stage/out/$role" > "$tmp/$role"
         chmod 755 "$tmp/$role"
+    done
+    # The panel runs only this loopback web process. Assets must come from
+    # the same immutable Git revision as the API, not the working directory.
+    install -d -m 755 "$tmp/site"
+    "${build[@]}" cat "$stage/out/web" > "$tmp/site/ykgo-web"
+    chmod 755 "$tmp/site/ykgo-web"
+    for asset in index.html app.js app.css; do
+        gitmain show "$revision:cmd/web/site/$asset" > "$tmp/site/$asset"
+        test -s "$tmp/site/$asset"
+        chmod 644 "$tmp/site/$asset"
     done
     chmod 755 "$tmp"
     mv -T "$tmp" "$dest"
