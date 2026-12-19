@@ -1,0 +1,119 @@
+.device-floating[data-floating-id='app-shortcuts'] {
+  height: min(612px, 70dvh);
+  max-height: calc(100dvh - 64px);
+}
+.device-floating[data-floating-id='app-shortcuts'] .device-floating-title {
+  flex: 1;
+  color: var(--purple);
+}
+.device-floating[data-floating-id='app-shortcuts'] .device-floating-body { overflow: hidden; }
+
+.device-shortcuts-count {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--purple) 10%, var(--surface-header));
+  color: var(--purple);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.device-shortcuts-refresh {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--purple);
+}
+
+.device-shortcuts-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  list-style: none;
+}
+
+.device-shortcuts-list:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+.device-shortcuts-card {
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
+.device-shortcuts-card + .device-shortcuts-card { margin-top: 6px; }
+.device-shortcuts-card.is-ready {
+  border-color: color-mix(in srgb, var(--green) 20%, var(--border));
+  background: color-mix(in srgb, var(--green-soft) 45%, var(--surface));
+}
+
+.device-shortcuts-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.device-shortcuts-avatar {
+  display: grid;
+  flex: 0 0 35px;
+  height: 35px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-header);
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 2px 4px rgb(16 24 40 / 5%);
+}
+
+.device-shortcuts-label { flex: 1 1 auto; min-width: 72px; }
+.device-shortcuts-label > strong { display: block; color: var(--text); font-size: 13px; line-height: 1.4; }
+.device-shortcuts-meta { display: flex; align-items: center; gap: 5px; margin-top: 2px; color: var(--muted); font-size: 10px; }
+.device-shortcuts-status { padding: 2px 5px; border-radius: 5px; background: var(--surface-header); white-space: nowrap; }
+.is-ready .device-shortcuts-status { color: var(--green); background: var(--green-soft); }
+
+.device-shortcuts-actions { display: flex; gap: 4px; margin-left: auto; }
+.device-shortcuts-actions button {
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.device-shortcuts-actions button:disabled { opacity: .8; }
+.device-shortcuts-actions button:nth-child(2) { color: var(--green); border-color: color-mix(in srgb, var(--green) 25%, var(--border)); background: var(--green-soft); }
+.device-shortcuts-actions button:nth-child(3) { color: var(--purple); border-color: color-mix(in srgb, var(--purple) 25%, var(--border)); }
+
+.device-shortcuts-detail {
+  margin-top: 9px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--green) 13%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--green-soft) 80%, var(--surface));
+  font-size: 11px;
+}
+
+.device-shortcuts-detail > strong { color: var(--green); }
+.device-shortcuts-detail dl { display: grid; gap: 3px; margin: 5px 0 0; }
+.device-shortcuts-detail dl div { display: flex; align-items: baseline; gap: 9px; }
+.device-shortcuts-detail dt { color: var(--muted); }
+.device-shortcuts-detail dd { margin: 0; color: var(--text); font-weight: 600; }
+
+.device-shortcuts-footer {
+  flex: none;
+  padding: 10px 8px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-header);
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}

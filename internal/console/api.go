@@ -149,13 +149,16 @@ func (Console) Setup(action string, mux *http.ServeMux, s *store.Stores) error {
 	if origins == "" {
 		origins = "http://127.0.0.1:5173,http://localhost:5173"
 	}
-	a := &api{Stores: s, origins: strings.Split(origins, ","), secure: os.Getenv("YK_SECURE_COOKIES") == "true"}
+	a := &api{Stores: s, origins: strings.Split(origins, ","), secure: os.Getenv("YK_SECURE_COOKIES") == "true",
+		cookiePrefix: os.Getenv("YK_COOKIE_PREFIX")}
 	if root := os.Getenv("YK_DEMO_UI"); root != "" {
 		if s.Schema != demoSchema {
 			return errors.New("demo UI requires ykgo_demo")
 		}
 		a.demo = true
-		a.cookiePrefix = "ykdemo_"
+		if a.cookiePrefix == "" {
+			a.cookiePrefix = "ykdemo_"
+		}
 		if err := mountDemo(mux, root); err != nil {
 			return err
 		}
@@ -217,6 +220,8 @@ func (a *api) routes(mux *http.ServeMux) {
 		"POST /client/state":                        state,
 		"GET /client/config":                        config,
 		"POST /client/event":                        events,
+		"POST /devices/{id}/command":                deviceCommand,
+		"GET /devices/{id}/screen":                  deviceFrame,
 		"POST /devices/{id}/revoke":                 revoke,
 		"POST /devices/{id}/support":                support,
 		"DELETE /devices/{id}/support":              support,

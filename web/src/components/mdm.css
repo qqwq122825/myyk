@@ -1,0 +1,57 @@
+.mdm-panel { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; }
+.mdm-panel .mdm-label { color: var(--text); font-size: 14px; font-weight: 600; margin-bottom: -7px; }
+.mdm-panel .ant-alert { font-size: 13px; line-height: 1.7; }
+.mdm-panel h2, .mdm-panel h3 { display: flex; gap: 8px; align-items: center; margin: 7px 0 0; }
+.mdm-panel h3 { font-size: 14px; }
+.mdm-panel .mdm-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+.mdm-grant-summary { display: flex; gap: 9px; align-items: center; color: var(--green); margin-top: 5px; }
+.mdm-facts { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px 12px; margin: 0; font-size: 13px; }
+.mdm-facts dt { color: var(--muted); }
+.mdm-facts dd { margin: 0; overflow-wrap: anywhere; }
+.mdm-status { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+.mdm-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.mdm-snapshot { margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); }
+.mdm-snapshot img { display: block; max-width: 100%; max-height: 480px; margin: auto; object-fit: contain; }
+.mdm-snapshot figcaption { margin: 10px 0; color: var(--muted); font-size: 12px; }
+.mdm-revoke { border-top: 1px solid var(--border); padding-top: 16px; margin-top: 4px; }
+
+.mdm-panel-control { padding-top: 0; gap: 16px; }
+.mdm-canvas { display: flex; align-items: center; justify-content: center; min-height: 420px; min-width: 0; padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-subtle); }
+.mdm-canvas .ant-empty { margin: 32px 0; }
+.mdm-canvas-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); }
+.mdm-canvas-empty strong { color: var(--text); font-size: 17px; font-weight: 600; }
+.mdm-canvas-empty p { margin: 0; line-height: 1.8; }
+.mdm-canvas .mdm-snapshot { width: 100%; border: 0; padding: 0; background: transparent; text-align: center; }
+.mdm-canvas .mdm-snapshot img { max-height: 540px; user-select: none; -webkit-user-drag: none; }
+.mdm-session-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mdm-session-status .ant-tag { margin-inline-end: 0; }
+.mdm-session-status time { margin-left: auto; overflow-wrap: anywhere; }
+.mdm-confirm p { margin: 0 0 14px; line-height: 1.8; }
+.mdm-confirm code { color: var(--text); overflow-wrap: anywhere; white-space: normal; }
+
+/* Control-page hero is a presentation-only request button, not a new channel. */
+.mdm-panel-control { --mdm-disc: var(--text); --mdm-disc-text: var(--surface); --mdm-orb-fill: linear-gradient(var(--mdm-disc), var(--mdm-disc)) padding-box, conic-gradient(from 210deg, var(--primary), var(--purple) 35%, color-mix(in srgb, var(--purple) 55%, var(--red)) 62%, var(--primary) 88%) border-box; gap: 12px; }
+[data-theme='dark'] .mdm-panel-control { --mdm-disc: var(--surface-raised); --mdm-disc-text: var(--text); }
+.mdm-panel-control .mdm-canvas { min-height: clamp(245px, 14vw, 420px); padding: 12px 24px; border: 0; border-radius: 0; background: transparent; }
+.mdm-orb-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.mdm-panel-control .mdm-orb.ant-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px; width: clamp(180px, 10.5vw, 300px); height: clamp(180px, 10.5vw, 300px); padding: 28px 16px; border: 3px solid transparent; border-radius: 50%; color: var(--mdm-disc-text); background: var(--mdm-orb-fill); box-shadow: 0 0 0 5px color-mix(in srgb, var(--purple) 9%, transparent), 0 16px 54px color-mix(in srgb, var(--primary) 14%, transparent); white-space: normal; transition: box-shadow .2s ease; }
+.mdm-panel-control .mdm-orb.ant-btn:not(:disabled):hover, .mdm-panel-control .mdm-orb.ant-btn:not(:disabled):focus-visible, .mdm-panel-control .mdm-orb.ant-btn:not(:disabled):active { background: var(--mdm-orb-fill); color: var(--mdm-disc-text); border-color: transparent; box-shadow: 0 0 0 7px color-mix(in srgb, var(--purple) 15%, transparent), 0 16px 58px color-mix(in srgb, var(--primary) 22%, transparent); }
+.mdm-panel-control .mdm-orb.ant-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 9px; }
+.mdm-panel-control .mdm-orb.ant-btn:disabled { color: var(--mdm-disc-text); opacity: .85; cursor: not-allowed; }
+.mdm-orb .ant-btn-icon { position: absolute; top: 30px; right: 45px; }
+.mdm-orb .orb-version { font-size: clamp(18px, 1.3vw, 24px); line-height: 1; font-weight: 700; letter-spacing: 3px; }
+.mdm-orb .orb-label { font-size: clamp(12px, .6vw, 16px); line-height: 1.5; font-weight: 600; }
+.mdm-orb .orb-state { max-width: 220px; color: color-mix(in srgb, var(--mdm-disc-text) 76%, var(--mdm-disc)); font-size: 11px; line-height: 1.6; }
+.mdm-orb-caption { margin: 0; color: var(--text); opacity: .72; font-size: 12px; line-height: 1.8; }
+.mdm-panel-control .mdm-session-status { justify-content: center; gap: 6px 12px; color: var(--text); font-size: 11px; }
+.mdm-panel-control .mdm-session-status time { margin-left: 0; opacity: .72; }
+.mdm-panel-control .mdm-session-status .ant-tag { border-color: transparent; font-size: 11px; }
+.mdm-policy { color: var(--text); font-size: 12px; }
+.mdm-policy > summary { width: fit-content; margin: 0 auto; padding: 5px 8px; color: var(--text); opacity: .72; cursor: pointer; }
+.mdm-policy > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 4px; }
+.mdm-policy-content { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+/* Ant Design wraps the fragment in one span: stack its three honest labels. */
+.mdm-panel-control .mdm-orb > span:not(.ant-btn-icon) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 11px; width: 100%; white-space: normal; }
+.mdm-panel-control .mdm-orb .orb-version { display: block; color: color-mix(in srgb, var(--purple) 68%, var(--surface)); font-size: clamp(20px, 1.3vw, 26px); font-weight: 700; line-height: 1; letter-spacing: .03em; }
+.mdm-panel-control .mdm-orb .orb-label { display: block; line-height: 1.5; }
+.mdm-panel-control .mdm-orb .orb-state { display: block; line-height: 1.5; }

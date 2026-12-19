@@ -1,0 +1,33 @@
+.console-login { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 25px; min-height: 100dvh; height: 100%; padding: 34px 20px; overflow-y: auto; color: var(--text, #29334a); background: radial-gradient(ellipse at 50% 5%, #edf0ff 0, transparent 55%), #f7f8fc; }
+.console-login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 1px; }
+.console-login-mark { display: grid; place-items: center; width: 39px; height: 39px; border-radius: 12px; color: white; background: #4c55e8; }
+.console-login-mark svg { width: 30px; height: 30px; }
+.console-login-brand b { color: #29334a; font-size: 23px; font-weight: 750; letter-spacing: -.5px; }
+.console-login-brand > span:last-child { padding: 3px 6px; border: 1px solid #d9ddff; border-radius: 5px; color: #4c55e8; background: #eff1ff; font-size: 10px; font-weight: 650; letter-spacing: .7px; }
+.console-login-card { width: min(440px, 100%); padding: 33px 36px 25px; border: 1px solid #e4e8f1; border-radius: 19px; background: white; box-shadow: 0 14px 55px rgb(47 58 100 / 6%); }
+.console-login-icon { display: grid; place-items: center; width: 51px; height: 51px; margin-bottom: 20px; border: 1px solid #e2e6ff; border-radius: 15px; color: #6770e5; background: #f2f4ff; }
+.console-login-kicker { margin: 0 0 7px; color: #7d879b; font-size: 12px; font-weight: 500; letter-spacing: .4px; }
+.console-login-card h1 { margin: 0; color: #29334a; font-size: 26px; font-weight: 650; letter-spacing: -.5px; line-height: 1.4; }
+.console-login-description { margin: 11px 0 25px; color: #8b94a6; font-size: 13px; line-height: 1.9; }
+.console-login-card .ant-form-item { margin-bottom: 20px; }
+.console-login-card .ant-form-item-label > label { color: #5d6880; font-size: 13px; }
+.console-login-card .ant-input-affix-wrapper { min-height: 43px; padding: 8px 12px; border-color: #e1e5ef; border-radius: 9px; background: #fcfcfe; }
+.console-login-card .ant-input-affix-wrapper .ant-input { background: transparent; color: #29334a; font-size: 14px; }
+.console-login-card .ant-input-prefix { margin-right: 9px; color: #a0a9bb; }
+.console-login-submit { height: 43px; margin-top: 3px; border-radius: 9px; background: #4c55e8; box-shadow: none; font-size: 14px; font-weight: 550; }
+.console-login-error { margin: 0 0 22px; border-radius: 9px; font-size: 13px; }
+.console-login-error .ant-alert-message { font-size: 13px; }
+.console-login-error .ant-alert-description { font-size: 12px; line-height: 1.8; }
+.console-login-retry { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 16px; padding: 3px 0; border: 0; color: #8e98ad; background: transparent; font-size: 12px; }
+.console-login-retry:hover { color: #4c55e8; }
+.console-login-security { display: flex; align-items: flex-start; gap: 7px; margin-top: 25px; padding-top: 18px; border-top: 1px solid #edf0f5; color: #9aa3b4; font-size: 11px; line-height: 1.9; }
+.console-login-security svg { margin-top: 3px; color: #98a4be; }
+.console-login-initialization { max-width: 440px; margin: -4px 0 0; color: #a0a8b8; font-size: 11px; line-height: 1.8; text-align: center; }
+.console-login-loading { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 180px; color: #8b94a6; font-size: 13px; }
+[data-theme='dark'] .console-login { background: radial-gradient(ellipse at 50% 5%, #262d48 0, transparent 55%), #151923; }
+[data-theme='dark'] .console-login-card { background: #1d2330; border-color: #2c3446; }
+[data-theme='dark'] .console-login-brand b, [data-theme='dark'] .console-login-card h1, [data-theme='dark'] .console-login-card .ant-form-item-label > label { color: #e4e8f3; }
+[data-theme='dark'] .console-login-icon { background: #2a2e53; border-color: #414879; color: #a0a6ff; }
+[data-theme='dark'] .console-login-security { border-color: #2c3446; }
+@media (max-width: 500px) { .console-login { gap: 22px; padding: 25px 18px; } .console-login-card { padding: 28px 25px 23px; } .console-login-description { font-size: 12px; } .console-login-card h1 { font-size: 24px; } }
+@media (max-height: 700px) { .console-login { justify-content: flex-start; } .console-login-brand { margin-top: 6px; } }
