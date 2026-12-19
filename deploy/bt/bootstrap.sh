@@ -38,7 +38,7 @@ fi
 host=$1
 [[ $(git branch --show-current) == main && -z $(git status --porcelain) ]] || die '要求干净的 main 分支'
 [[ -e .git/logs/refs/heads/main ]] || die '需要本地 main reflog'
-tools=(go pg_dump pg_restore redis-server curl runuser systemctl flock ss tar)
+tools=(go node npm pg_dump pg_restore redis-server curl runuser systemctl flock ss tar)
 if [[ "$mode" == cli ]]; then tools+=(postgres initdb psql pg_isready); fi
 for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || die "缺少 $tool，先按部署文档安装依赖"
@@ -70,6 +70,10 @@ install -d -m 700 -o ykgo "$data/objects"
 if [[ "$mode" == cli ]]; then install -d -m 700 -o postgres "$data/pg"; fi
 install -d -m 700 /var/backups/ykgo
 command -v go > /etc/ykgo/go-bin
+node_dir=$(dirname "$(command -v node)")
+[[ -x "$node_dir/npm" ]] || die '请把 node 和 npm 安装到同一个 bin 目录'
+runuser -u ykbuild -- env -i HOME=/var/cache/ykbuild PATH="$node_dir:/usr/bin:/bin" node -e 'process.exit(parseInt(process.versions.node,10)>=22?0:1)' || die 'ykbuild 需要 Node.js 22 或更新版本'
+printf '%s\n' "$node_dir" > /etc/ykgo/node-dir
 runuser -u ykbuild -- env -i HOME=/var/cache/ykbuild PATH=/usr/bin:/bin GOTOOLCHAIN=local "$(cat /etc/ykgo/go-bin)" version
 if [[ "$mode" == web && -f /etc/ykgo/stack.env ]] && ! grep -q '^YK_PG_FILE=' /etc/ykgo/stack.env; then
     die '已有旧部署，不能自动替换数据库。请先备份并单独迁移。'

@@ -29,33 +29,77 @@ if [[ -n "$previous" ]]; then
     [[ "$previous" =~ ^releases/[a-f0-9]{40}$ ]]
     gitmain merge-base --is-ancestor "${previous#releases/}" "$revision"
 fi
+# A frontend-only pull must not migrate the DB or restart the active Go roles.
+# Compare against the running revision, not HEAD^ (one pull can span commits).
+backend=1
+frontend=1
+if [[ -n "$previous" && -x "$previous/site/ykgo-web" ]]; then
+    old=${previous#releases/}
+    if gitmain diff --quiet "$old" "$revision" -- go.mod go.sum cmd pkg internal \
+        ':(exclude)cmd/web/site/**' ':(exclude,glob)**/*_test.go'; then
+        backend=0
+    fi
+    if gitmain diff --quiet "$old" "$revision" -- web; then
+        frontend=0
+    fi
+fi
 stage=$(mktemp -d /opt/ykgo/build.XXXXXXXX)
-trap 'rm -rf -- "$stage"' EXIT
+tmp=
+cleanup() {
+    rm -rf -- "$stage"
+    if [[ -n "$tmp" ]]; then rm -rf -- "$tmp"; fi
+}
+trap cleanup EXIT
 chown ykbuild "$stage"
-sdk=$(cat /etc/ykgo/go-bin)
 build=(runuser -u ykbuild -- env -i HOME=/var/cache/ykbuild PATH=/usr/bin:/bin GOTOOLCHAIN=local GOMAXPROCS=2 CGO_ENABLED=0)
-gitmain archive "$revision" -- go.mod go.sum cmd pkg internal | "${build[@]}" tar -x -C "$stage"
-"${build[@]}" "$sdk" -C "$stage" build -p 2 -mod=readonly -buildvcs=false -trimpath -o "$stage/out/" ./cmd/api ./cmd/ws ./cmd/worker ./cmd/web
 if [[ ! -d "$dest" ]]; then
     tmp=$(mktemp -d releases/.incoming.XXXXXXXX)
-    for role in api ws worker; do
-        "${build[@]}" cat "$stage/out/$role" > "$tmp/$role"
-        chmod 755 "$tmp/$role"
-    done
-    # The panel runs only this loopback web process. Assets must come from
-    # the same immutable Git revision as the API, not the working directory.
     install -d -m 755 "$tmp/site"
-    "${build[@]}" cat "$stage/out/web" > "$tmp/site/ykgo-web"
-    chmod 755 "$tmp/site/ykgo-web"
+    if (( backend )); then
+        sdk=$(cat /etc/ykgo/go-bin)
+        gitmain archive "$revision" -- go.mod go.sum cmd pkg internal | "${build[@]}" tar -x -C "$stage"
+        "${build[@]}" "$sdk" -C "$stage" build -p 2 -mod=readonly -buildvcs=false -trimpath -o "$stage/out/" ./cmd/api ./cmd/ws ./cmd/worker ./cmd/web
+        for role in api ws worker; do
+            "${build[@]}" cat "$stage/out/$role" > "$tmp/$role"
+        done
+        "${build[@]}" cat "$stage/out/web" > "$tmp/site/ykgo-web"
+    else
+        cp "$previous"/{api,ws,worker} "$tmp/"
+        cp "$previous/site/ykgo-web" "$tmp/site/"
+    fi
+    chmod 755 "$tmp"/{api,ws,worker,site/ykgo-web}
+    if (( frontend )); then
+        # npm and all project scripts run in a clean, unprivileged snapshot.
+        node_dir=/usr/bin
+        if [[ -f /etc/ykgo/node-dir ]]; then node_dir=$(cat /etc/ykgo/node-dir); fi
+        gitmain archive "$revision" -- web | "${build[@]}" tar -x -C "$stage"
+        "${build[@]}" PATH="$node_dir:/usr/bin:/bin" /bin/bash -euc '
+            cd "$1/web"
+            node -e "process.exit(parseInt(process.versions.node, 10) >= 22 ? 0 : 1)"
+            npm ci --include=dev --ignore-scripts --no-audit --no-fund --prefer-offline
+            npm run build
+        ' build "$stage"
+    fi
     for asset in index.html app.js app.css; do
-        gitmain show "$revision:cmd/web/site/$asset" > "$tmp/site/$asset"
+        if (( frontend )); then
+            "${build[@]}" cat "$stage/web/dist/$asset" > "$tmp/site/$asset"
+        else
+            cp "$previous/site/$asset" "$tmp/site/$asset"
+        fi
         test -s "$tmp/site/$asset"
         chmod 644 "$tmp/site/$asset"
     done
     chmod 755 "$tmp"
     mv -T "$tmp" "$dest"
+    tmp=
 fi
 [[ $(gitmain rev-parse refs/heads/main) == "$revision" ]] || { echo 'Revision changed, retry deployment'; exit 1; }
+if (( ! backend )); then
+    ln -sfnT "$previous" previous
+    activate "$dest"
+    echo "Published $revision (assets only; no database or service changes)"
+    exit 0
+fi
 umask 077
 backup=/var/backups/ykgo/$(date -u +%Y%m%dT%H%M%S)-$revision.dump
 if grep -q '^YK_PG_FILE=' /etc/ykgo/stack.env; then

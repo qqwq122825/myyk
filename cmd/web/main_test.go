@@ -9,7 +9,13 @@ import (
 )
 
 func TestSite(t *testing.T) {
-	h := site("site")
+	dir := t.TempDir()
+	for name, content := range map[string]string{"index.html": "登录管理后台", "app.js": "/api/v1/auth/", "app.css": ".brand"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := site(dir)
 	for _, c := range []struct {
 		m, p string
 		code int

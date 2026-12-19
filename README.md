@@ -20,6 +20,10 @@
 
 本地网页体验：`./install web` → [打开安装向导](http://127.0.0.1:9101/install)。此模式不启动 PostgreSQL，需自备本机空库。网页模式与下方自动创建私有库的命令行模式二选一，不共用数据。只想在本机试运行且没有现成库可用 `./install`。
 
+## React 网页和生产更新
+
+登录页和账号概览的源码位于 web/。服务器首次准备 Node.js 22+、npm 和新版发布脚本后，部署命令为 `git -C /opt/ykgo/src pull --ff-only`。非 root 发布任务按需打包网页，单独更新前端不重启后端。首次升级与发布失败处理见 [部署说明 C 节](docs/部署.md#c-日常只拉代码)。
+
 ## 本地运行
 
 需要 Go 1.26+、make、PostgreSQL 16 工具（initdb / pg_ctl / psql）、redis-server 和 redis-cli。普通用户运行：
