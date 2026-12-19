@@ -17,6 +17,7 @@ import (
 
 	"ykgo.local/core/internal/conn"
 	"ykgo.local/core/internal/module"
+	"ykgo.local/core/internal/panelpg"
 	"ykgo.local/core/internal/platform"
 	"ykgo.local/core/internal/queue"
 	"ykgo.local/core/internal/store"
@@ -42,6 +43,31 @@ func run(role string, setup Setup) error {
 	if err != nil {
 		return err
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	schema := os.Getenv("YK_SCHEMA")
+	if schema == "" {
+		schema = "ykgo"
+	}
+	if path := os.Getenv("YK_PG_FILE"); path != "" {
+		if cfg.Postgres != "" {
+			return errors.New("choose either YK_PG_FILE or YK_POSTGRES")
+		}
+		if role == "api" && flag.Arg(0) == "pg-backup" {
+			return panelpg.Dump(path)
+		}
+		d, loadErr := panelpg.Load(path)
+		if errors.Is(loadErr, os.ErrNotExist) && flag.NArg() == 0 {
+			d, loadErr = waitForDatabase(ctx, cfg, role, schema, path, setup)
+			if errors.Is(loadErr, context.Canceled) {
+				return nil
+			}
+		}
+		if loadErr != nil {
+			return loadErr
+		}
+		cfg.Postgres = d.DSN()
+	}
 	if role == "api" && setup != nil {
 		if cfg.Postgres == "" {
 			return errors.New("API requires YK_POSTGRES or postgres in config")
@@ -49,12 +75,6 @@ func run(role string, setup Setup) error {
 		if flag.Arg(0) == "" && cfg.Redis == "" {
 			return errors.New("API requires YK_REDIS or redis in config")
 		}
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer stop()
-	schema := os.Getenv("YK_SCHEMA")
-	if schema == "" {
-		schema = "ykgo"
 	}
 	s, err := store.Open(ctx, cfg.Postgres, cfg.Redis, schema)
 	if err != nil {

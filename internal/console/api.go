@@ -114,6 +114,8 @@ func (Console) Setup(action string, mux *http.ServeMux, s *store.Stores) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	switch action {
+	case "panel-install":
+		return mountInstaller(mux, s, strings.Split(os.Getenv("YK_ORIGINS"), ","))
 	case "migrate":
 		dir, err := fs.Sub(migrations, "migrations")
 		if err != nil {

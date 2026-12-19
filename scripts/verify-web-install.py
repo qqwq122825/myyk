@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real HTTP installation with a throwaway cluster. Never use the operator's lock."""
 import concurrent.futures
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     env = {k: v for k, v in os.environ.items() if not k.startswith(("YK_", "PG", "REDIS_"))}
-    with tempfile.TemporaryDirectory(dir="/tmp", prefix="ykweb.") as tmp:
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="ykweb.") as tmp, ExitStack() as cleanup:
         work = Path(tmp)
         for name in ("cmd", "internal", "pkg", "deploy", "scripts"):
             shutil.copytree(ROOT / name, work / name, ignore=shutil.ignore_patterns("__pycache__"))
@@ -36,6 +37,25 @@ def main():
         state = work / ".local"
         lock, token = state / "install.lock", state / "install.key"
         password = secrets.token_urlsafe(25)
+        # A disposable external PostgreSQL instance stands in for the panel.
+        dbpass = secrets.token_urlsafe(25) + ":@#+%/ ?"
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = str(sock.getsockname()[1])
+        env["YK_PG_ENDPOINTS"] = "127.0.0.1:" + port
+        def run(*args):
+            subprocess.run(args, env=env, check=True, stdout=subprocess.DEVNULL)
+        run("initdb", "-D", work/"db", "--auth-local=peer", "--auth-host=scram-sha-256", "--no-locale", "-E", "UTF8")
+        run("pg_ctl", "-D", work/"db", "-l", work/"db.log", "-o", f"-k {work} -h 127.0.0.1 -p {port}", "-w", "start")
+        cleanup.callback(run, "pg_ctl", "-D", work/"db", "-m", "fast", "-w", "stop")
+
+        def sql(statement, target="panel_test"):
+            result = subprocess.run(["psql", "-X", "-h", str(work), "-p", port, "-d", target,
+                                     "-v", "ON_ERROR_STOP=1", "-Atq"], env=env, input=statement,
+                                    text=True, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            return result.stdout.strip()
+        sql(f"CREATE ROLE panel_user LOGIN PASSWORD '{dbpass}'; CREATE DATABASE panel_test OWNER panel_user;", "postgres")
+        config = state/"database.json"
         # Exercise an existing CLI pending configuration, too.
         subprocess.run(["./install", "configure"], cwd=work, env=env, check=True)
 
@@ -60,7 +80,7 @@ def main():
                 if not login:
                     assert response.headers["Cache-Control"] == "no-store"
                     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
-                assert password not in text
+                assert password not in text and dbpass not in text
                 return response.status, text
 
         def start(log):
@@ -83,17 +103,37 @@ def main():
             proc = start(log)
             try:
                 assert not token.exists()
-                for step, title, details in [
-                    ("", "环境检测", ("Go 服务", "Redis 缓存", "已连接", "可写", "/install?step=database")),
-                    ("database", "确认数据库", ("PostgreSQL ", "本机连接", "postgres", "ykgo", "已就绪", "/install?step=admin")),
-                    ("admin", "创建超级管理员", ('name="username"', 'name="password"', 'name="confirm"', "完成安装")),
-                ]:
-                    status, html = call(step=step)
-                    assert status == 200 and f"<h1>{title}</h1>" in html, (step, status)
-                    assert all(text in html for text in details)
-                    assert "安装码" not in html and 'name="key"' not in html and "postgres://" not in html
-                    assert ("<form" in html) == (step == "admin")
-                    print("GET", title, status, "no manual key")
+                assert not (state/"pg").exists()
+                assert "下一步配置" in call()[1]
+                code, page = call(step="database")
+                assert code == 200 and "测试连接" in page and "安装码" not in page
+                assert all(f'name="{k}"' in page for k in ("host","port","user","database","dbpassword"))
+                assert "创建超级管理员" not in call(step="admin")[1]
+                print("web starts without a private database; five panel fields; cannot skip setup")
+                pgform = dict(action="test", host="127.0.0.1", port=port, database="panel_test",
+                              user="panel_user", dbpassword=dbpass)
+                assert call(pgform, source="https://other.invalid")[0] == 403
+                assert call(dict(pgform, host="not-approved.invalid"))[0] == 422
+                assert call(dict(pgform, dbpassword="incorrect"))[0] == 422
+                assert call(dict(pgform, database="postgres"))[0] == 422
+                sql("CREATE TABLE public.preserve_me(k int)")
+                assert call(dict(pgform, action="initialize"))[0] == 409
+                assert sql("SELECT count(*) FROM public.preserve_me") == "0"
+                sql("DROP TABLE public.preserve_me")
+                print("foreign origin, disallowed endpoint, wrong password, system and nonempty DB rejected")
+                check = call(pgform)
+                assert check[0] == 200 and "连接成功" in check[1], check[0]
+                assert not config.exists() and sql("SELECT count(*) FROM pg_namespace WHERE nspname='ykgo'") == "0"
+                print("test connection: 200, no configuration or schema written")
+                code, result = call(dict(pgform, action="initialize"))
+                assert code == 200 and "数据库已就绪" in result, code
+                assert config.stat().st_mode & 0o777 == 0o600
+                assert sql("SELECT count(*) FROM ykgo.users") == "0"
+                for role in ("API", "WS", "WORKER"):
+                    run("sh", work/"deploy/ready.sh", role.lower())
+                assert "创建超级管理员" in call(step="admin")[1]
+                assert call(dict(pgform, action="initialize"))[0] == 409
+                print("panel schema installed, config 0600; API/WS/worker ready; replacement blocked")
                 fields = dict(username="Web.Owner", password=password, confirm=password)
                 state.chmod(0o755)
                 try:
@@ -101,9 +141,6 @@ def main():
                     print("directory permissions not private: blocked GET and POST")
                 finally:
                     state.chmod(0o700)
-                pg = ["psql", "-X", "-h", str(state), "-p", "56071", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c"]
-                def sql(statement):
-                    subprocess.run(pg + [statement], env=env, check=True, stdout=subprocess.DEVNULL)
                 sql("ALTER TABLE ykgo.sessions RENAME TO sessions_offline")
                 try:
                     status, html = call(step="database")
@@ -139,6 +176,24 @@ def main():
                 code, response = call(dict(username=fields["username"], password=password), login=True)
                 assert code == 200 and json.loads(response)["data"]["user"]["role"] == "superadmin"
                 print("superadmin login 200")
+                proc.terminate()
+                proc.wait(timeout=30)
+                with (work/"db.dump").open("wb") as backup:
+                    subprocess.run([work/"bin/api", "pg-backup"], env=dict(env, YK_PG_FILE=str(config)),
+                                   check=True, stdout=backup)
+                run("pg_restore","-l", work/"db.dump")
+                sql("CREATE DATABASE panel_restore OWNER panel_user", "postgres")
+                run("pg_restore", "-e", "-h", str(work), "-p", port, "-d", "panel_restore", work/"db.dump")
+                assert sql("SELECT username FROM ykgo.users", "panel_restore") == "Web.Owner"
+                print("backup/restore: administrator present in isolated restored DB")
+                first_log = (work/"run.log").read_text()
+                assert dbpass not in first_log and password not in first_log
+                log.seek(0)
+                log.truncate()
+                proc = start(log)
+                assert "系统已安装" in call()[1]
+                assert call(dict(username=fields["username"], password=password), login=True)[0] == 200
+                print("restart and repeat migration: login 200, installer still locked")
                 lock.unlink()  # Deliberately remove only the disposable test lock.
                 assert "系统已安装" in call()[1] and call(fields)[0] == 409
                 print("database alone blocks reinstall after lock loss")
@@ -146,7 +201,7 @@ def main():
                 proc.terminate()
                 proc.wait(timeout=30)
         logs = (work / "run.log").read_text()
-        assert password not in logs
+        assert password not in logs and dbpass not in logs
         assert not (state / "running").exists()
 
 

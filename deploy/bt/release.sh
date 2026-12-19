@@ -48,9 +48,26 @@ fi
 [[ $(gitmain rev-parse refs/heads/main) == "$revision" ]] || { echo 'Revision changed, retry deployment'; exit 1; }
 umask 077
 backup=/var/backups/ykgo/$(date -u +%Y%m%dT%H%M%S)-$revision.dump
-runuser -u ykgo -- pg_dump -h /run/ykgo-pg -Fc ykgo > "$backup"
-pg_restore -l "$backup" >/dev/null
-runuser -u ykgo -- env -i YK_POSTGRES='postgres://ykgo@localhost/ykgo?host=/run/ykgo-pg&sslmode=disable' YK_SCHEMA=ykgo "$PWD/$dest/api" migrate
+if grep -q '^YK_PG_FILE=' /etc/ykgo/stack.env; then
+    file=/var/lib/ykgo/install/database.json
+    if [[ -f "$file" ]]; then
+        endpoints=$(sed -n 's/^YK_PG_ENDPOINTS=//p' /etc/ykgo/stack.env)
+        dbcmd=(runuser -u ykgo -- env -i PATH="$PATH" YK_PG_FILE="$file" YK_PG_ENDPOINTS="$endpoints" YK_SCHEMA=ykgo "$PWD/$dest/api")
+        "${dbcmd[@]}" pg-backup > "$backup.partial"
+        pg_restore -l "$backup.partial" >/dev/null
+        mv "$backup.partial" "$backup"
+        "${dbcmd[@]}" migrate
+    elif [[ -e /var/lib/ykgo/install/install.lock ]]; then
+        echo "Missing database configuration; restore it before upgrading." >&2
+        exit 1
+    else
+        echo "Waiting for database setup in /install"
+    fi
+else
+    runuser -u ykgo -- pg_dump -h /run/ykgo-pg -Fc ykgo > "$backup"
+    pg_restore -l "$backup" >/dev/null
+    runuser -u ykgo -- env -i YK_POSTGRES='postgres://ykgo@localhost/ykgo?host=/run/ykgo-pg&sslmode=disable' YK_SCHEMA=ykgo "$PWD/$dest/api" migrate
+fi
 if [[ -n "$previous" ]]; then ln -sfnT "$previous" previous; fi
 activate "$dest"
 if ! systemctl restart "${app[@]}"; then

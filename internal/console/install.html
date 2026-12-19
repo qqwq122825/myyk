@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{if eq .State "environment"}}环境检测{{else if eq .State "database"}}数据库确认{{else if eq .State "form"}}创建管理员{{else if eq .State "success"}}安装完成{{else if eq .State "locked"}}系统已安装{{else}}安装暂不可用{{end}} · YKGO</title>
+<title>{{if eq .State "environment"}}环境检测{{else if eq .State "panel"}}连接宝塔数据库{{else if or (eq .State "database") (eq .State "connected")}}数据库确认{{else if eq .State "form"}}创建管理员{{else if eq .State "success"}}安装完成{{else if eq .State "locked"}}系统已安装{{else}}安装暂不可用{{end}} · YKGO</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f1f4f5;color:#182d32;font:15px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh;display:grid;place-items:center;padding:32px 20px}
@@ -50,6 +50,13 @@ nav{display:flex;align-items:center;gap:16px;margin-top:26px}
 nav .primary,nav button{margin:0;flex:1}
 .back{white-space:nowrap;text-decoration:none;color:#385b5c;padding:11px 14px}
 .back:hover{text-decoration:underline}
+.endpoint{grid-template-columns:2fr 1fr}
+[hidden]{display:none!important}
+#test{background:#e7f5f0;color:#076452;border:1px solid #b6dace;flex:0 0 auto;width:auto;padding:12px 14px}
+#test:hover{background:#d9ede7}
+#test:disabled{opacity:.65;cursor:wait}
+#pg nav{gap:10px}
+#pg .back{padding:8px}
 @media(max-width:730px){
  body{padding:16px 12px}main{display:block;max-width:525px;border-radius:18px}
  aside{padding:20px 24px}.brand{font-size:18px}.brand svg{width:28px;height:28px}
@@ -58,7 +65,7 @@ nav .primary,nav button{margin:0;flex:1}
  li span{width:22px;height:22px;font-size:11px}
  section{padding:28px 24px}h1{font-size:23px}input{font-size:16px}
 }
-@media(max-width:510px){.pair{display:block}ol{gap:4px}li{gap:4px}aside{padding:18px}}
+@media(max-width:510px){#pg nav{flex-wrap:wrap}#pg nav button[type=submit]{flex-basis:100%}#test{margin-left:auto} .pair{display:block}ol{gap:4px}li{gap:4px}aside{padding:18px}}
 </style>
 </head>
 <body>
@@ -83,16 +90,59 @@ nav .primary,nav button{margin:0;flex:1}
 <p>检查安装所需的服务和目录权限。</p>
 <dl>
 <div><dt>Go 服务</dt><dd class="ok">✓ 运行中</dd></div>
-<div><dt>PostgreSQL 数据库</dt>{{if .PostgresOK}}<dd class="ok">✓ 已连接</dd>{{else}}<dd class="bad">连接失败</dd>{{end}}</div>
+<div><dt>PostgreSQL 数据库</dt>{{if .Pending}}<dd>下一步配置</dd>{{else if .PostgresOK}}<dd class="ok">✓ 已连接</dd>{{else}}<dd class="bad">连接失败</dd>{{end}}</div>
 <div><dt>Redis 缓存</dt>{{if .RedisOK}}<dd class="ok">✓ 已连接</dd>{{else}}<dd class="bad">连接失败</dd>{{end}}</div>
 <div><dt>安装目录</dt>{{if .FilesOK}}<dd class="ok">✓ 可写</dd>{{else}}<dd class="bad">权限异常</dd>{{end}}</div>
 </dl>
 {{if .Message}}<div class="error" role="alert">{{.Message}}</div>
 <a class="primary" href="/install">重新检测</a>
-{{else}}<a class="primary" href="/install?step=database">下一步：确认数据库 →</a>{{end}}
+{{else}}<a class="primary" href="/install?step=database">下一步：{{if .Pending}}配置数据库{{else}}确认数据库{{end}} →</a>{{end}}
+{{else if eq .State "panel"}}
+<h1>连接宝塔数据库</h1>
+<p>先在宝塔「数据库 → PgSQL」添加专用空库，再填写该库的连接信息。</p>
+<form method="post" action="/install" autocomplete="off" id="pg">
+<div class="pair endpoint">
+<label>数据库地址<input required name="host" value="{{.Host}}" maxlength="253" autocapitalize="none" spellcheck="false"></label>
+<label>端口<input required name="port" value="{{.Port}}" type="number" inputmode="numeric" min="1" max="65535"></label>
+</div>
+<div class="pair">
+<label>数据库名称<input required name="database" value="{{.Database}}" placeholder="宝塔中新建的库名" maxlength="63" autocapitalize="none" spellcheck="false"></label>
+<label>数据库用户名<input required name="user" value="{{.User}}" placeholder="该库的专用账号" maxlength="63" autocapitalize="none" spellcheck="false"></label>
+</div>
+<label>数据库密码<input required type="password" name="dbpassword" placeholder="宝塔中设置的数据库密码" autocomplete="off"></label>
+<p class="hint">使用 PostgreSQL 16 或更高版本。测试连接不会写入数据。</p>
+<div id="result" role="status" aria-live="polite" {{if .Message}}class="error"{{else}}hidden{{end}}>{{.Message}}</div>
+<nav><a class="back" href="/install">← 上一步</a>
+<button hidden id="test" type="button">测试连接</button>
+<button type="submit" name="action" value="initialize">初始化并继续 →</button></nav>
+</form>
+<script nonce="{{.Nonce}}">
+const pg=document.getElementById("pg"), test=document.getElementById("test"), result=document.getElementById("result");
+test.hidden=false;
+let generation=0;
+pg.addEventListener("input",()=>{generation++; result.hidden=true});
+test.onclick=async()=>{
+ if(!pg.reportValidity()) return;
+ const version=++generation, body=new URLSearchParams(new FormData(pg));
+ body.set("action","test");
+ test.disabled=true; test.textContent="检测中…"; result.hidden=true;
+ let ok=false, message="检测失败，请检查连接后重试。";
+ try{
+   const res=await fetch("/install",{method:"POST",body,cache:"no-store"});
+   if((res.headers.get("Content-Type")||"").startsWith("text/plain")){message=await res.text();ok=res.ok}
+ }catch{}
+ test.disabled=false;test.textContent="测试连接";
+ if(version===generation){result.textContent=message;result.className=ok?"notice":"error";result.hidden=false}
+};
+</script>
+{{else if eq .State "connected"}}
+<h1>数据库已就绪</h1>
+<p>已连接 PostgreSQL {{.Major}}，并在 <strong>{{.Database}}</strong> 中创建了所需数据表。</p>
+<div class="notice">连接配置已保存在服务器上。可在宝塔中为此库设置定时备份。</div>
+<a class="primary" href="/install?step=admin">下一步：创建管理员 →</a>
 {{else if eq .State "database"}}
 <h1>确认数据库</h1>
-<p>已读取服务器配置，无需填写数据库用户名和密码。</p>
+<p>已读取服务器上保存的连接配置。</p>
 <dl>
 <div><dt>数据库类型</dt><dd>PostgreSQL {{.Major}}</dd></div>
 <div><dt>连接方式</dt><dd>{{if .Socket}}本机连接 · Unix Socket{{else}}服务器配置 · TCP{{end}}</dd></div>

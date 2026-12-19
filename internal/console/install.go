@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -26,6 +27,8 @@ var installerPage = template.Must(template.New("install").Parse(installerHTML))
 
 type installer struct {
 	db                     *store.Stores
+	file                   string
+	configuring            sync.Mutex
 	dir, origin, host      string
 	local, restrictedProxy bool
 }
@@ -39,10 +42,10 @@ func mountInstaller(mux *http.ServeMux, db *store.Stores, origins []string) erro
 	if err != nil || u.Hostname() == "" || origin != u.Scheme+"://"+u.Host ||
 		!slices.Contains(origins, origin) || (u.Scheme != "https" &&
 		!(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) ||
-		!filepath.IsAbs(dir) || filepath.Clean(dir) == "/" || db.DB == nil || db.Cache == nil {
+		!filepath.IsAbs(dir) || filepath.Clean(dir) == "/" || (db.DB == nil && os.Getenv("YK_PG_FILE") == "") || db.Cache == nil {
 		return errors.New("invalid web installer configuration")
 	}
-	h := &installer{db: db, dir: dir, origin: origin, host: u.Host,
+	h := &installer{db: db, file: os.Getenv("YK_PG_FILE"), dir: dir, origin: origin, host: u.Host,
 		local:           u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback(),
 		restrictedProxy: os.Getenv("YK_INSTALL_ACCESS") == "restricted-proxy",
 	}
@@ -53,6 +56,8 @@ func mountInstaller(mux *http.ServeMux, db *store.Stores, origins []string) erro
 
 type installView struct {
 	State, Message, Origin                         string
+	Host, Port, User, Nonce                        string
+	Pending                                        bool
 	Step                                           int
 	Database, Schema                               string
 	Major                                          int
@@ -61,12 +66,15 @@ type installView struct {
 
 func (v installView) render(w http.ResponseWriter, code int, state, message string) {
 	v.State, v.Message = state, message
+	if state == "panel" {
+		v.Nonce = secret()
+		w.Header().Set("Content-Security-Policy", w.Header().Get("Content-Security-Policy")+"; connect-src 'self'; script-src 'nonce-"+v.Nonce+"'")
+	}
 	w.WriteHeader(code)
 	_ = installerPage.Execute(w, v)
 }
 
-// Only the configured connection is tested. No DSN, database password or
-// arbitrary host can be provided by the browser.
+// Check the runtime connection only after the panel has configured one.
 func (h *installer) check(ctx context.Context, v *installView) {
 	if dir, err := os.Lstat(h.dir); err == nil && dir.IsDir() && dir.Mode().Perm()&0077 == 0 {
 		if f, err := os.CreateTemp(h.dir, ".check-*"); err == nil {
@@ -76,6 +84,10 @@ func (h *installer) check(ctx context.Context, v *installView) {
 	}
 	v.RedisOK = h.db.Cache.Ping(ctx).Err() == nil
 	v.Schema = h.db.Schema
+	if h.db.DB == nil {
+		v.Pending = true
+		return
+	}
 	v.PostgresOK = h.db.DB.QueryRow(ctx, `SELECT current_database(), current_setting('server_version_num')::int / 10000, inet_server_addr() IS NULL`).Scan(&v.Database, &v.Major, &v.Socket) == nil
 	if v.PostgresOK && (Console{}).Ready(ctx, h.db) == nil {
 		var permitted bool
@@ -102,6 +114,9 @@ func (h *installer) installed(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	// The database is authoritative even after loss of the local lock file.
+	if h.db.DB == nil {
+		return false, nil
+	}
 	var exists bool
 	err = h.db.DB.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM users)").Scan(&exists)
 	return exists, err
@@ -139,7 +154,7 @@ func (h *installer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.render(w, 403, "offline", "来源不匹配，请从本站安装地址重新打开。")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
 	defer cancel()
 	done, stateErr := h.installed(ctx)
 	if done {
@@ -150,13 +165,34 @@ func (h *installer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.render(w, code, "locked", "")
 		return
 	}
+	if stateErr != nil && h.db.DB == nil {
+		unavailable()
+		return
+	}
 	h.check(ctx, &v)
-	if !v.FilesOK || !v.RedisOK || !v.PostgresOK {
+	if !v.FilesOK || !v.RedisOK || (!v.Pending && !v.PostgresOK) {
 		v.render(w, 503, "environment", "请先处理未通过的项目，再重新检测。")
 		return
 	}
 	if !post && r.URL.Query().Get("step") != "database" && r.URL.Query().Get("step") != "admin" {
 		v.render(w, 200, "environment", "")
+		return
+	}
+	if post {
+		kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		if err != nil || kind != "application/x-www-form-urlencoded" || r.URL.RawQuery != "" ||
+			r.ParseForm() != nil {
+			v.render(w, 400, "offline", "请通过本页表单提交安装信息。")
+			return
+		}
+		if !v.Pending && r.PostForm.Get("action") != "" {
+			v.render(w, 409, "offline", "数据库连接已配置，不能通过安装页替换。")
+			return
+		}
+	}
+	if v.Pending {
+		h.panelDatabase(ctx, w, r, v)
 		return
 	}
 	v.Step = 2
@@ -171,13 +207,6 @@ func (h *installer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	v.Step = 3
 	if !post {
 		v.render(w, 200, "form", "")
-		return
-	}
-	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	if err != nil || kind != "application/x-www-form-urlencoded" || r.URL.RawQuery != "" ||
-		r.ParseForm() != nil {
-		v.render(w, 400, "form", "请通过本页表单提交安装信息。")
 		return
 	}
 	form := r.PostForm

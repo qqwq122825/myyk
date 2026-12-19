@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 umask 077
 schema=ykgo
 base="$(pwd -P)/.local"
-unset YK_DEMO_UI YK_INIT_USERNAME YK_INSTALL_DIR YK_INSTALL_ORIGIN
+unset YK_DEMO_UI YK_INIT_USERNAME YK_INSTALL_DIR YK_INSTALL_ORIGIN YK_PG_FILE
 web=no
 install_only=no
 if [[ "${1:-}" == --demo ]]; then
@@ -53,45 +53,60 @@ trap cleanup EXIT
 trap 'exit 0' TERM INT
 unset YK_CONFIG
 export YK_SCHEMA="$schema" YK_OBJECT_ROOT="$base/objects"
-export YK_POSTGRES="postgres://localhost:56071/postgres?host=$base&sslmode=disable"
+panel=no
+if [[ "$schema" == ykgo && ( "$web" == yes || -e "$base/database.json" ) ]]; then
+ panel=yes
+ unset YK_POSTGRES
+ export YK_PG_FILE="$base/database.json"
+ if [[ "$web" != yes && ! -f "$base/install.lock" ]]; then
+   echo '请先使用 ./install web 完成网页安装。' >&2; exit 1
+ fi
+else
+ export YK_POSTGRES="postgres://localhost:56071/postgres?host=$base&sslmode=disable"
+fi
 export YK_REDIS="unix://$base/cache.sock"
 if [[ "$schema" == ykgo_demo ]]; then
  ./scripts/build-demo.sh
 fi
 make build
-if [[ ! -d "$base/pg" ]]; then
- initdb -D "$base/pg" --auth-local=peer --auth-host=reject --no-locale -E UTF8 >/dev/null
+if [[ "$panel" == no ]]; then
+ if [[ ! -d "$base/pg" ]]; then
+  initdb -D "$base/pg" --auth-local=peer --auth-host=reject --no-locale -E UTF8 >/dev/null
+ fi
+ pg_ctl -D "$base/pg" -l "$base/pg.log" -o "-k $base -h '' -p 56071" -w start
+ started_pg=yes
 fi
-pg_ctl -D "$base/pg" -l "$base/pg.log" -o "-k $base -h '' -p 56071" -w start
-started_pg=yes
 redis-server --port 0 --unixsocket "$base/cache.sock" --unixsocketperm 700 --dir "$base" --daemonize yes --pidfile "$base/cache.pid" --logfile "$base/cache.log" --save ""
 started_cache=yes
-bin/api migrate
-existing=$(psql -X -v ON_ERROR_STOP=1 -h "$base" -p 56071 -d postgres -Atc "SELECT username FROM $schema.users WHERE id='00000000-0000-0000-0000-000000000001' AND role='superadmin'")
-if [[ "$schema" == ykgo_demo ]]; then
- if [[ -z "$existing" ]]; then
-   if [[ -t 0 ]]; then
-     IFS= read -rs -p 'Set demo admin password: ' password; echo
-     printf '%s\n' "$password" | bin/api init-admin
-     unset password
-   else
-     bin/api init-admin
-   fi
+if [[ "$panel" == yes ]]; then
+ if [[ -f "$base/database.json" ]]; then bin/api migrate; fi
+ if [[ "$web" != yes ]]; then
+   source scripts/install-lib.sh
+   lock="$base/install.lock"
+   read_lock
+   [[ "$state" == ready ]] || die '请先使用 ./install web 完成网页安装。'
  fi
 else
- source scripts/install-lib.sh
- lock="$base/install.lock"
- create_admin() { YK_INIT_USERNAME="$name" bin/api init-admin; }
- if [[ "$web" == yes ]]; then
-   if [[ -e "$lock" || -L "$lock" ]]; then
-     read_lock
-     [[ -z "$password_file" ]] || die '已有命令行密码文件配置，请勿混用网页安装。'
-   fi
+ bin/api migrate
+ existing=$(psql -X -v ON_ERROR_STOP=1 -h "$base" -p 56071 -d postgres -Atc "SELECT username FROM $schema.users WHERE id='00000000-0000-0000-0000-000000000001' AND role='superadmin'")
+ if [[ "$schema" == ykgo_demo ]]; then
+  if [[ -z "$existing" ]]; then
+    if [[ -t 0 ]]; then
+      IFS= read -rs -p 'Set demo admin password: ' password; echo
+      printf '%s\n' "$password" | bin/api init-admin
+      unset password
+    else
+      bin/api init-admin
+    fi
+  fi
  else
-   ensure_admin "$existing"
+  source scripts/install-lib.sh
+  lock="$base/install.lock"
+  create_admin() { YK_INIT_USERNAME="$name" bin/api init-admin; }
+  ensure_admin "$existing"
  fi
+ if [[ "$schema" == ykgo_demo ]]; then bin/api seed-demo; fi
 fi
-if [[ "$schema" == ykgo_demo ]]; then bin/api seed-demo; fi
 printf '%s\n' "$$" >"$base/running/pid"
 for role in api ws worker; do "bin/$role" & children+=("$!"); done
 if [[ "$schema" != ykgo_demo ]]; then

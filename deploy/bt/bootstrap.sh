@@ -1,5 +1,5 @@
 #!/bin/bash
-# One host, isolated PostgreSQL/Redis sockets. No public ports or firewall changes.
+# Default: panel-managed PostgreSQL, private Redis socket. No firewall changes.
 set +x
 set -euo pipefail
 umask 077
@@ -38,10 +38,14 @@ fi
 host=$1
 [[ $(git branch --show-current) == main && -z $(git status --porcelain) ]] || die '要求干净的 main 分支'
 [[ -e .git/logs/refs/heads/main ]] || die '需要本地 main reflog'
-for tool in go postgres initdb pg_dump pg_restore redis-server psql curl runuser systemctl flock ss tar pg_isready; do
+tools=(go pg_dump pg_restore redis-server curl runuser systemctl flock ss tar)
+if [[ "$mode" == cli ]]; then tools+=(postgres initdb psql pg_isready); fi
+for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || die "缺少 $tool，先按部署文档安装依赖"
 done
-[[ $(postgres --version) == *" 16."* ]] || die '需 PostgreSQL 16'
+if [[ "$mode" == cli ]]; then
+    [[ $(postgres --version) == *" 16."* ]] || die '需 PostgreSQL 16'
+fi
 base=/opt/ykgo
 data=/var/lib/ykgo
 units=/etc/systemd/system
@@ -63,22 +67,34 @@ done
 install -d -m 755 "$base"/{deploy,releases} "$data" "$units/ykgo@.service.d"
 install -d -m 700 -o ykbuild /var/cache/ykbuild
 install -d -m 700 -o ykgo "$data/objects"
-install -d -m 700 -o postgres "$data/pg"
+if [[ "$mode" == cli ]]; then install -d -m 700 -o postgres "$data/pg"; fi
 install -d -m 700 /var/backups/ykgo
 command -v go > /etc/ykgo/go-bin
 runuser -u ykbuild -- env -i HOME=/var/cache/ykbuild PATH=/usr/bin:/bin GOTOOLCHAIN=local "$(cat /etc/ykgo/go-bin)" version
+if [[ "$mode" == web && -f /etc/ykgo/stack.env ]] && ! grep -q '^YK_PG_FILE=' /etc/ykgo/stack.env; then
+    die '已有旧部署，不能自动替换数据库。请先备份并单独迁移。'
+fi
 if [[ ! -f /etc/ykgo/stack.env ]]; then
     cat > /etc/ykgo/stack.env <<ENV
-YK_POSTGRES=postgres://ykgo@localhost/ykgo?host=/run/ykgo-pg&sslmode=disable
 YK_REDIS=unix:///run/ykgo-redis/redis.sock
 YK_SCHEMA=ykgo
 YK_OBJECT_ROOT=$data/objects
 YK_ORIGINS=https://$host
 YK_SECURE_COOKIES=true
 ENV
+    if [[ "$mode" == web ]]; then
+        printf 'YK_PG_FILE=%s/database.json\nYK_PG_ENDPOINTS=127.0.0.1:5432\n' "$webdir" >> /etc/ykgo/stack.env
+    else
+        echo 'YK_POSTGRES=postgres://ykgo@localhost/ykgo?host=/run/ykgo-pg&sslmode=disable' >> /etc/ykgo/stack.env
+    fi
 fi
-install -m 755 deploy/ready.sh deploy/bt/{pg-ready,release}.sh "$base/deploy/"
-install -m 644 deploy/ykgo@.service deploy/bt/ykgo-*.{service,path} "$units/"
+install -m 755 deploy/ready.sh deploy/bt/release.sh "$base/deploy/"
+install -m 644 deploy/ykgo@.service deploy/bt/ykgo-deploy.{service,path} deploy/bt/ykgo-redis.service "$units/"
+if [[ "$mode" == cli ]]; then
+    install -m 755 deploy/bt/pg-ready.sh "$base/deploy/"
+    install -m 644 deploy/bt/ykgo-pg.service "$units/"
+    printf '[Unit]\nWants=ykgo-pg.service\nAfter=ykgo-pg.service\n' > "$units/ykgo@.service.d/private-pg.conf"
+fi
 install -m 644 deploy/bt/dependencies.conf "$units/ykgo@.service.d/"
 if [[ "$mode" == web ]]; then
     install -d -m 700 -o ykgo "$webdir"
@@ -91,28 +107,31 @@ Environment=YK_INSTALL_ACCESS=restricted-proxy
 ReadWritePaths=$webdir
 ENV
 fi
-if [[ ! -f "$data/pg/PG_VERSION" ]]; then
-    runuser -u postgres -- initdb -D "$data/pg" --auth-local=peer --auth-host=reject --no-locale -E UTF8
-fi
 systemctl daemon-reload
-systemctl enable --now ykgo-pg.service ykgo-redis.service
-pg=(runuser -u postgres -- psql -X -h /run/ykgo-pg -d postgres -v ON_ERROR_STOP=1 -Atc)
-if [[ -z $("${pg[@]}" "SELECT 1 FROM pg_roles WHERE rolname='ykgo'") ]]; then "${pg[@]}" 'CREATE ROLE ykgo LOGIN'; fi
-if [[ -z $("${pg[@]}" "SELECT 1 FROM pg_database WHERE datname='ykgo'") ]]; then "${pg[@]}" 'CREATE DATABASE ykgo OWNER ykgo'; fi
+systemctl enable --now ykgo-redis.service
+if [[ "$mode" == cli ]]; then
+    if [[ ! -f "$data/pg/PG_VERSION" ]]; then
+        runuser -u postgres -- initdb -D "$data/pg" --auth-local=peer --auth-host=reject --no-locale -E UTF8
+    fi
+    systemctl enable --now ykgo-pg.service
+    pg=(runuser -u postgres -- psql -X -h /run/ykgo-pg -d postgres -v ON_ERROR_STOP=1 -Atc)
+    if [[ -z $("${pg[@]}" "SELECT 1 FROM pg_roles WHERE rolname='ykgo'") ]]; then "${pg[@]}" 'CREATE ROLE ykgo LOGIN'; fi
+    if [[ -z $("${pg[@]}" "SELECT 1 FROM pg_database WHERE datname='ykgo'") ]]; then "${pg[@]}" 'CREATE DATABASE ykgo OWNER ykgo'; fi
+fi
 systemctl start ykgo-deploy.service
-existing=$(runuser -u ykgo -- psql -X -h /run/ykgo-pg -d ykgo -v ON_ERROR_STOP=1 -Atc "SELECT username FROM ykgo.users WHERE id='00000000-0000-0000-0000-000000000001' AND role='superadmin'")
-create_admin() {
-    runuser -u ykgo -- env -i YK_POSTGRES='postgres://ykgo@localhost/ykgo?host=/run/ykgo-pg&sslmode=disable' YK_SCHEMA=ykgo YK_INIT_USERNAME="$name" "$base/bin/api" init-admin
-}
-if [[ "$mode" == cli ]]; then ensure_admin "$existing"; fi
+if [[ "$mode" == cli ]]; then
+    existing=$(runuser -u ykgo -- psql -X -h /run/ykgo-pg -d ykgo -v ON_ERROR_STOP=1 -Atc "SELECT username FROM ykgo.users WHERE id='00000000-0000-0000-0000-000000000001' AND role='superadmin'")
+    create_admin() {
+        runuser -u ykgo -- env -i YK_POSTGRES='postgres://ykgo@localhost/ykgo?host=/run/ykgo-pg&sslmode=disable' YK_SCHEMA=ykgo YK_INIT_USERNAME="$name" "$base/bin/api" init-admin
+    }
+    ensure_admin "$existing"
+else
+    export YK_PG_FILE="$webdir/database.json"
+fi
 systemctl enable --now ykgo@api ykgo@ws ykgo@worker
 for role in api ws worker; do "$base/deploy/ready.sh" "$role"; done
 if [[ "$mode" == web ]]; then
-    if [[ -z "$existing" ]]; then
-        echo "请先限制 /install 仅允许管理员访问，再打开 https://$host/install"
-    else
-        echo '已有超级管理员，安装入口已锁定。'
-    fi
+    echo "请在宝塔 PgSQL 创建专用空库，限制 /install 仅允许管理员访问，再打开 https://$host/install"
 else
     finish_lock
 fi

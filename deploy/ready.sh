@@ -10,6 +10,10 @@ for address in $(echo "$addr"|tr ',' ' ');do
  case "$address" in 127.0.0.1:*) ;; *) exit 2 ;; esac
  n=0
  until curl --noproxy '*' -fs --max-time 2 "http://$address/readyz" >/dev/null;do
+  if [ -n "${YK_PG_FILE:-}" ] && [ ! -f "$YK_PG_FILE" ] &&
+     curl --noproxy '*' -fs --max-time 2 "http://$address/install-readyz" >/dev/null; then
+   break
+  fi
   n=$((n+1)); [ "$n" -lt 30 ] || exit 1
   sleep 0.2
  done
