@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5175 --strictPort",
-    "build": "tsc -b && vite build"
+    "build": "tsc -b && vite build && NODE_ENV=production tsx scripts/extract-styles.tsx"
   },
   "dependencies": {
     "@tanstack/react-query": "5.90.7",
@@ -15,6 +15,7 @@
     "react-dom": "18.3.1"
   },
   "devDependencies": {
+    "@ant-design/static-style-extract": "1.0.2",
     "@types/node": "22.10.2",
     "@types/react": "18.3.18",
     "@types/react-dom": "18.3.5",
