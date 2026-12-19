@@ -17,7 +17,6 @@ if [[ "${1:-}" == --demo ]]; then
  export YK_DEMO_UI="$base/ui"
 elif [[ "${1:-}" == --web ]]; then
  web=yes
- command -v openssl >/dev/null || { echo '需要 openssl 生成安装码' >&2; exit 1; }
  export YK_INSTALL_DIR="$base" YK_INSTALL_ORIGIN="http://${YK_API:-127.0.0.1:9101}"
  export YK_ORIGINS="$YK_INSTALL_ORIGIN" YK_SECURE_COOKIES=false
  unset YK_ROUTING YK_OBJECT_BACKEND YK_TEST_POSTGRES
@@ -88,8 +87,6 @@ else
      read_lock
      [[ -z "$password_file" ]] || die '已有命令行密码文件配置，请勿混用网页安装。'
    fi
- elif [[ -s "$base/install.key" && -z "$existing" ]]; then
-   die '网页安装尚未完成，请执行 ./install web。'
  else
    ensure_admin "$existing"
  fi
@@ -101,10 +98,6 @@ if [[ "$schema" != ykgo_demo ]]; then
  for role in api ws worker; do ./deploy/ready.sh "$role"; done
  for p in "${children[@]}"; do kill -0 "$p"; done
  if [[ "$web" == yes ]]; then
-   if [[ -z "$existing" && "${state:-}" != ready ]]; then
-     ./scripts/issue-install-key.sh "$base"
-     echo "一次性安装码文件：$base/install.key"
-   fi
    echo "网页安装入口：$YK_INSTALL_ORIGIN/install"
  elif [[ ! -f "$lock" || "${state:-}" != ready ]]; then
    finish_lock

@@ -39,10 +39,10 @@ def main():
         # Exercise an existing CLI pending configuration, too.
         subprocess.run(["./install", "configure"], cwd=work, env=env, check=True)
 
-        def call(data=None, source=origin, login=False):
+        def call(data=None, source=origin, login=False, step=""):
             headers = {"Origin": source}
             body = None
-            path = "/install"
+            path = "/install" + ("?step=" + step if step else "")
             if login:
                 path = "/api/v1/auth/login"
                 headers["Content-Type"] = "application/json"
@@ -82,20 +82,43 @@ def main():
         with (work / "run.log").open("w") as log:
             proc = start(log)
             try:
-                key = token.read_text().strip()
-                assert len(key) == 48 and token.stat().st_mode & 0o777 == 0o600
-                status, html = call()
-                assert status == 200 and '<form' in html and '完成安装' in html and key not in html
-                print("GET /install 200, form, no-store, private key not rendered")
-                fields = dict(key=key, username="Web.Owner", password=password, confirm=password)
+                assert not token.exists()
+                for step, title, details in [
+                    ("", "环境检测", ("Go 服务", "Redis 缓存", "已连接", "可写", "/install?step=database")),
+                    ("database", "确认数据库", ("PostgreSQL ", "本机连接", "postgres", "ykgo", "已就绪", "/install?step=admin")),
+                    ("admin", "创建超级管理员", ('name="username"', 'name="password"', 'name="confirm"', "完成安装")),
+                ]:
+                    status, html = call(step=step)
+                    assert status == 200 and f"<h1>{title}</h1>" in html, (step, status)
+                    assert all(text in html for text in details)
+                    assert "安装码" not in html and 'name="key"' not in html and "postgres://" not in html
+                    assert ("<form" in html) == (step == "admin")
+                    print("GET", title, status, "no manual key")
+                fields = dict(username="Web.Owner", password=password, confirm=password)
+                state.chmod(0o755)
+                try:
+                    assert call(step="admin")[0] == 503 and call(fields)[0] == 503
+                    print("directory permissions not private: blocked GET and POST")
+                finally:
+                    state.chmod(0o700)
+                pg = ["psql", "-X", "-h", str(state), "-p", "56071", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c"]
+                def sql(statement):
+                    subprocess.run(pg + [statement], env=env, check=True, stdout=subprocess.DEVNULL)
+                sql("ALTER TABLE ykgo.sessions RENAME TO sessions_offline")
+                try:
+                    status, html = call(step="database")
+                    assert status == 503 and "未就绪" in html and "创建管理员 →" not in html
+                    assert call(fields)[0] == 503
+                    print("missing required table: blocked database step and final submission")
+                finally:
+                    sql("ALTER TABLE ykgo.sessions_offline RENAME TO sessions")
                 for label, form, source, expected in [
                     ("origin", fields, "https://other.invalid", 403),
-                    ("installation code", dict(fields, key=""), origin, 403),
                     ("password confirmation", dict(fields, confirm=""), origin, 422),
                     ("reserved name", dict(fields, username="constructor"), origin, 422),
                 ]:
                     code, page = call(form, source)
-                    assert code == expected and key not in page and token.exists()
+                    assert code == expected and password not in page and not token.exists()
                     assert "state=pending" in lock.read_text()
                     print(label, code)
                 with concurrent.futures.ThreadPoolExecutor(2) as pool:
@@ -106,8 +129,8 @@ def main():
                 record = lock.read_text()
                 assert "state=ready" in record and "username=Web.Owner" in record
                 assert lock.stat().st_mode & 0o777 == 0o600 and not token.exists()
-                assert password not in record and key not in record
-                print("install.lock ready, 0600, install.key consumed")
+                assert password not in record and not token.exists()
+                print("install.lock ready, 0600, no install.key generated")
                 status, message = call()
                 assert status == 200 and "系统已安装" in message and "移除" in message
                 assert "<form" not in message and "Web.Owner" not in message
@@ -123,7 +146,7 @@ def main():
                 proc.terminate()
                 proc.wait(timeout=30)
         logs = (work / "run.log").read_text()
-        assert password not in logs and key not in logs
+        assert password not in logs
         assert not (state / "running").exists()
 
 

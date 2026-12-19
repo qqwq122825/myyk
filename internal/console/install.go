@@ -25,8 +25,9 @@ var installerHTML string
 var installerPage = template.Must(template.New("install").Parse(installerHTML))
 
 type installer struct {
-	db                *store.Stores
-	dir, origin, host string
+	db                     *store.Stores
+	dir, origin, host      string
+	local, restrictedProxy bool
 }
 
 func mountInstaller(mux *http.ServeMux, db *store.Stores, origins []string) error {
@@ -41,15 +42,48 @@ func mountInstaller(mux *http.ServeMux, db *store.Stores, origins []string) erro
 		!filepath.IsAbs(dir) || filepath.Clean(dir) == "/" || db.DB == nil || db.Cache == nil {
 		return errors.New("invalid web installer configuration")
 	}
-	h := &installer{db: db, dir: dir, origin: origin, host: u.Host}
+	h := &installer{db: db, dir: dir, origin: origin, host: u.Host,
+		local:           u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback(),
+		restrictedProxy: os.Getenv("YK_INSTALL_ACCESS") == "restricted-proxy",
+	}
 	mux.Handle("/install", h)
 	mux.Handle("/install/{$}", h)
 	return nil
 }
 
-func (h *installer) render(w http.ResponseWriter, code int, state, message string) {
+type installView struct {
+	State, Message, Origin                         string
+	Step                                           int
+	Database, Schema                               string
+	Major                                          int
+	Socket, RedisOK, PostgresOK, FilesOK, TablesOK bool
+}
+
+func (v installView) render(w http.ResponseWriter, code int, state, message string) {
+	v.State, v.Message = state, message
 	w.WriteHeader(code)
-	_ = installerPage.Execute(w, struct{ State, Message, Origin string }{state, message, h.origin})
+	_ = installerPage.Execute(w, v)
+}
+
+// Only the configured connection is tested. No DSN, database password or
+// arbitrary host can be provided by the browser.
+func (h *installer) check(ctx context.Context, v *installView) {
+	if dir, err := os.Lstat(h.dir); err == nil && dir.IsDir() && dir.Mode().Perm()&0077 == 0 {
+		if f, err := os.CreateTemp(h.dir, ".check-*"); err == nil {
+			closeErr := f.Close()
+			v.FilesOK = os.Remove(f.Name()) == nil && closeErr == nil
+		}
+	}
+	v.RedisOK = h.db.Cache.Ping(ctx).Err() == nil
+	v.Schema = h.db.Schema
+	v.PostgresOK = h.db.DB.QueryRow(ctx, `SELECT current_database(), current_setting('server_version_num')::int / 10000, inet_server_addr() IS NULL`).Scan(&v.Database, &v.Major, &v.Socket) == nil
+	if v.PostgresOK && (Console{}).Ready(ctx, h.db) == nil {
+		var permitted bool
+		err := h.db.DB.QueryRow(ctx, `SELECT has_schema_privilege(current_user,$1::text,'USAGE')
+            AND has_table_privilege(current_user,'users','SELECT')
+            AND has_table_privilege(current_user,'users','INSERT')`, v.Schema).Scan(&permitted)
+		v.TablesOK = err == nil && permitted
+	}
 }
 
 func (h *installer) installed(ctx context.Context) (bool, error) {
@@ -89,84 +123,86 @@ func (h *installer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
+	// A public hostname must use an access-controlled installation location.
+	// Older deployments have neither the opt-in nor the restricted proxy rule.
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || !net.ParseIP(peer).IsLoopback() ||
+		(!h.local && (!h.restrictedProxy || r.Header.Get("X-YK-Install-Access") != "restricted")) {
+		http.NotFound(w, r)
+		return
+	}
+	v := installView{Origin: h.origin, Step: 1}
 	unavailable := func() {
-		h.render(w, 503, "offline", "请管理员检查服务状态、数据库连接和安装目录权限，然后刷新本页。")
+		v.render(w, 503, "offline", "请检查服务器上的数据库连接和安装目录权限，再重新检测。")
+	}
+	if post && (len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != h.origin) {
+		v.render(w, 403, "offline", "来源不匹配，请从本站安装地址重新打开。")
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	done, err := h.installed(ctx)
-	if err != nil {
-		unavailable()
-		return
-	}
+	done, stateErr := h.installed(ctx)
 	if done {
 		code := 200
 		if post {
 			code = 409
 		}
-		h.render(w, code, "locked", "")
+		v.render(w, code, "locked", "")
 		return
 	}
-
-	keyFile := filepath.Join(h.dir, "install.key")
-	dir, err := os.Lstat(h.dir)
-	if err != nil || !dir.IsDir() || dir.Mode().Perm()&0077 != 0 {
-		unavailable()
+	h.check(ctx, &v)
+	if !v.FilesOK || !v.RedisOK || !v.PostgresOK {
+		v.render(w, 503, "environment", "请先处理未通过的项目，再重新检测。")
 		return
 	}
-	info, err := os.Lstat(keyFile)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 128 {
-		unavailable()
+	if !post && r.URL.Query().Get("step") != "database" && r.URL.Query().Get("step") != "admin" {
+		v.render(w, 200, "environment", "")
 		return
 	}
-	token, err := os.ReadFile(keyFile)
-	key := strings.TrimSpace(string(token))
-	if err != nil || len(key) != 48 || h.db.Ping(ctx) != nil || (Console{}).Ready(ctx, h.db) != nil {
-		unavailable()
+	v.Step = 2
+	if stateErr != nil || !v.TablesOK {
+		v.render(w, 503, "database", "请先检查数据库迁移和应用账号读写权限，再重新检测。")
 		return
 	}
+	if !post && r.URL.Query().Get("step") == "database" {
+		v.render(w, 200, "database", "")
+		return
+	}
+	v.Step = 3
 	if !post {
-		h.render(w, 200, "form", "")
-		return
-	}
-	if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != h.origin {
-		h.render(w, 403, "offline", "来源不匹配，请从本站安装地址重新打开。")
+		v.render(w, 200, "form", "")
 		return
 	}
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	if err != nil || kind != "application/x-www-form-urlencoded" || r.URL.RawQuery != "" ||
 		r.ParseForm() != nil {
-		h.render(w, 400, "form", "请通过本页表单提交安装信息。")
+		v.render(w, 400, "form", "请通过本页表单提交安装信息。")
 		return
 	}
 	form := r.PostForm
-	if !same(key, strings.TrimSpace(form.Get("key"))) {
-		h.render(w, 403, "form", "安装码不正确，请核对服务器上的一次性安装码。")
-		return
-	}
 	name, pass := strings.TrimSpace(form.Get("username")), form.Get("password")
 	switch {
 	case !username.MatchString(name) || (name != "admin" && reserved(name)):
-		h.render(w, 422, "form", "用户名无效或已保留，请使用 2–32 位字母、数字、点、下划线或短线。")
+		v.render(w, 422, "form", "用户名无效或已保留，请使用 2–32 位字母、数字、点、下划线或短线。")
 		return
 	case !utf8.ValidString(pass) || !length(pass, 8, 128) || strings.ContainsAny(pass, "\r\n"):
-		h.render(w, 422, "form", "密码须为 8–128 个字符，不能包含换行。")
+		v.render(w, 422, "form", "密码须为 8–128 个字符，不能包含换行。")
 		return
 	case pass != form.Get("confirm"):
-		h.render(w, 422, "form", "两次输入的密码不一致，请重新填写。")
+		v.render(w, 422, "form", "两次输入的密码不一致，请重新填写。")
 		return
 	}
 
 	// Prepare a private file before committing. Only the winning database
-	// transaction can publish it. Never write the install key or password.
+	// transaction can publish it. Never write the password.
 	tmp, err := os.CreateTemp(h.dir, ".install-*")
 	if err != nil {
 		unavailable()
 		return
 	}
 	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString("state=ready\nusername=" + name + "\ncompleted_at=" + time.Now().UTC().Format(time.RFC3339) + "\nsteps=migrate,admin,web\n")
+	_, err = tmp.WriteString("state=ready\nusername=" + name + "\ncompleted_at=" + time.Now().UTC().Format(time.RFC3339) + "\nsteps=environment,database,admin\n")
 	if err == nil {
 		err = tmp.Sync()
 	}
@@ -176,17 +212,15 @@ func (h *installer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err = initNamedAdmin(ctx, h.db, name, strings.NewReader(pass)); err != nil {
 		if done, e := h.installed(ctx); e == nil && done {
-			h.render(w, 409, "locked", "")
+			v.render(w, 409, "locked", "")
 		} else {
 			unavailable()
 		}
 		return
 	}
-	lockErr := os.Rename(tmp.Name(), filepath.Join(h.dir, "install.lock"))
-	keyErr := os.Remove(keyFile)
-	if lockErr != nil || keyErr != nil {
-		h.render(w, 500, "locked", "管理员账号已创建。请管理员核对安装锁与安装码文件的清理状态，不要再次安装。")
+	if err = os.Rename(tmp.Name(), filepath.Join(h.dir, "install.lock")); err != nil {
+		v.render(w, 500, "locked", "管理员账号已创建。请管理员核对安装锁的写入权限，不要再次安装。")
 		return
 	}
-	h.render(w, 201, "success", "")
+	v.render(w, 201, "success", "")
 }

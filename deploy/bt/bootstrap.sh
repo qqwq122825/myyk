@@ -36,7 +36,6 @@ if [[ -e "$lock" || -L "$lock" ]]; then
 fi
 [[ $# == 1 && $1 =~ ^[a-z0-9][a-z0-9.-]+[.][a-z]{2,63}$ ]] || die '用法：./install server 网站域名'
 host=$1
-if [[ "$mode" == web ]]; then command -v openssl >/dev/null || die '需要 openssl 生成安装码'; fi
 [[ $(git branch --show-current) == main && -z $(git status --porcelain) ]] || die '要求干净的 main 分支'
 [[ -e .git/logs/refs/heads/main ]] || die '需要本地 main reflog'
 for tool in go postgres initdb pg_dump pg_restore redis-server psql curl runuser systemctl flock ss tar pg_isready; do
@@ -88,6 +87,7 @@ if [[ "$mode" == web ]]; then
 [Service]
 Environment=YK_INSTALL_DIR=$webdir
 Environment=YK_INSTALL_ORIGIN=https://$host
+Environment=YK_INSTALL_ACCESS=restricted-proxy
 ReadWritePaths=$webdir
 ENV
 fi
@@ -109,11 +109,9 @@ systemctl enable --now ykgo@api ykgo@ws ykgo@worker
 for role in api ws worker; do "$base/deploy/ready.sh" "$role"; done
 if [[ "$mode" == web ]]; then
     if [[ -z "$existing" ]]; then
-        runuser -u ykgo -- sh "$base/src/scripts/issue-install-key.sh" "$webdir"
-        echo "请在站点 HTTPS 配置完成后打开 https://$host/install"
-        echo "一次性安装码文件：$webdir/install.key"
+        echo "请先限制 /install 仅允许管理员访问，再打开 https://$host/install"
     else
-        echo '已有超级管理员，未发放安装码。'
+        echo '已有超级管理员，安装入口已锁定。'
     fi
 else
     finish_lock
