@@ -9,8 +9,11 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"ykgo.local/core/internal/module"
+	"ykgo.local/core/internal/object"
 	"ykgo.local/core/internal/platform"
+	"ykgo.local/core/internal/routing"
 	"ykgo.local/core/internal/store"
+	"ykgo.local/core/internal/task"
 )
 
 func initModules(mods []module.Module, cfg platform.Config, s *store.Stores, metrics *platform.Metrics) error {
@@ -22,10 +25,17 @@ func initModules(mods []module.Module, cfg platform.Config, s *store.Stores, met
 	if s.Cache != nil && !ok {
 		return fmt.Errorf("module dependencies require redis.Client")
 	}
+	var bucket *object.Bucket
+	if pg != nil {
+		bucket = object.Shared(pg)
+		bucket.Register(metrics.Registry)
+	}
 	for _, m := range mods {
 		name := m.Name()
 		deps := module.Deps{
-			PG: pg, Redis: cache, Logger: slog.Default().With("module", name),
+			Tasks:   task.New(name, pg, metrics.Registry),
+			Routing: routing.New(name, nil, nil),
+			PG:      pg, Redis: cache, Logger: slog.Default().With("module", name),
 			Config: func(owner, key string) string {
 				if owner != name {
 					return ""
@@ -44,6 +54,9 @@ func initModules(mods []module.Module, cfg platform.Config, s *store.Stores, met
 				}
 				return counter
 			},
+		}
+		if bucket != nil {
+			deps.Objects = bucket
 		}
 		if err := m.Init(deps); err != nil {
 			return fmt.Errorf("init %s: %w", name, err)

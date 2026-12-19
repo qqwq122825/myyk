@@ -1,0 +1,19 @@
+[Unit]
+Description=ykgo local %i
+After=network.target postgresql.service redis.service
+
+[Service]
+Type=simple
+User=ykgo
+WorkingDirectory=/opt/ykgo
+EnvironmentFile=/etc/ykgo/stack.env
+ExecStart=/opt/ykgo/bin/%i
+ExecStartPost=/opt/ykgo/deploy/ready.sh %i
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+[Install]
+WantedBy=multi-user.target

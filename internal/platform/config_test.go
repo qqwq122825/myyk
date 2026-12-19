@@ -38,3 +38,14 @@ func TestHealthVsReady(t *testing.T) {
 		}
 	}
 }
+
+func TestSampling(t *testing.T) {
+	t.Setenv("YK_LOG_EVERY", "0")
+	if _, err := Load(""); err == nil {
+		t.Fatal("invalid sampling accepted")
+	}
+	t.Setenv("YK_LOG_EVERY", "25")
+	if c, err := Load(""); err != nil || c.LogEvery != 25 {
+		t.Fatal(c.LogEvery, err)
+	}
+}

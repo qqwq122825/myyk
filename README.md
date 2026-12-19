@@ -67,6 +67,10 @@ bin/worker
 
 ## 扩展与验证
 
+[模块队列、归档和路由契约](docs/extensions.md) · [本机恢复演练](docs/operations.md) · [多路径压测](docs/performance.md)
+
+升级后先执行 `bin/api migrate`。新增框架表 yk_tasks、yk_objects、yk_partitions，不自动改动业务分区。配置 PG 后，模块可通过 Deps.Tasks 访问共享任务；原 Echo 周期任务仍为进程内调度。
+
 ### 模块接入
 
 - 在目标进程中注册 Module。启动时先调用 Init(Deps)，再挂载路由或启动任务。Deps 共享 PG 与 Redis 客户端，未配置即为 nil，模块不要关闭它们。Config 只读取当前模块的字符串配置，例如 JSON 中的 `"modules":{"echo":{"label":"local"}}`。Metrics("http_requests") 在 Echo 下对应 `yk_module_echo_http_requests_total`。
@@ -79,6 +83,6 @@ bin/worker
 
 - HTTP 兼容层在 internal/console，由 cmd/api 装配；不把业务表名写进 platform、conn 或 store。通用扩展按 internal/module/echo 实现 Module，包初始化调用 module.Register，在目标 main 匿名导入。重复名字和指令拒绝；模块不得互相导入。
 - WS：每个已升级连接一个常驻 goroutine；定时读截止点在帧解析之下处理唤醒、ping 和 pong，只有持有者写 socket。按连接的有界 channel 满时淘汰最旧帧。仅合并已缓冲的数据，不等下一条消息；固定读缓冲和消息区通过 sync.Pool 复用。原 /ws 格式为二进制 `名称 + LF + 不透明字节`，总长 ≤4096 字节，见 pkg/wire。Payload 只借用至回调结束，保留须复制；Send 拷贝后入队。回调不可阻塞。连接对象不跨用户复用。
-- Worker 为进程内有界队列，任务需响应 context 取消。超时按次、限次退避重试，停机先停止调度再排空。非跨进程持久队列，不保证崩溃恢复。
+- 周期 Worker 使用进程内有界队列，任务需响应 context 取消。超时按次、限次退避重试，停机先停止调度再排空。非跨进程持久队列，不保证崩溃恢复。
 - PromQL：`rate(yk_messages_out_total[1m])`、`histogram_quantile(0.99, sum by (le) (rate(yk_dispatch_seconds_bucket[5m])))`；后者为服务器分发时间，非 RTT。另有 yk_connections、yk_queue_depth、yk_dropped_total、yk_pong_timeouts_total、yk_jobs_total。
 - `make test` 运行 vet 和 race 测试；`make compare LEGACY=../远控/backend` 仅测试时依赖旧工程 .venv，用临时 PG、Redis、随机口令与两个隔离 schema 对照 HTTP 行为。详见 [基准](docs/benchmark.md) 和 [验收记录](verification/VERIFICATION.txt)。

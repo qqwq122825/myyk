@@ -13,8 +13,9 @@ import (
 )
 
 type item struct {
-	ctx  context.Context
-	spec module.JobSpec
+	queued time.Time
+	ctx    context.Context
+	spec   module.JobSpec
 }
 type Pool struct {
 	metrics       *platform.Metrics
@@ -70,6 +71,7 @@ func New(workers, size int, specs []module.JobSpec, m *platform.Metrics) (*Pool,
 		wg.Go(func() {
 			for task := range p.jobs {
 				m.Pending.Dec()
+				m.QueueWait.Observe(time.Since(task.queued).Seconds())
 				p.execute(root, task)
 			}
 		})
@@ -136,7 +138,7 @@ func (p *Pool) Submit(ctx context.Context, j module.JobSpec) error {
 	}
 	p.metrics.Pending.Inc()
 	select {
-	case p.jobs <- item{ctx, j}:
+	case p.jobs <- item{time.Now(), ctx, j}:
 		return nil
 	default:
 		p.metrics.Pending.Dec()

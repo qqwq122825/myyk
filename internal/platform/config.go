@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	LogEvery     int                          `json:"log_every"`
 	Modules      map[string]map[string]string `json:"modules"`
 	API          string                       `json:"api"`
 	WS           string                       `json:"ws"`
@@ -27,7 +28,7 @@ type Config struct {
 }
 
 func Load(path string) (Config, error) {
-	c := Config{API: "127.0.0.1:9101", WS: "127.0.0.1:9102", Worker: "127.0.0.1:9103", Workers: 4, Queue: 256, Mailbox: 8, PingSeconds: 15, DrainSeconds: 10}
+	c := Config{LogEvery: 100, API: "127.0.0.1:9101", WS: "127.0.0.1:9102", Worker: "127.0.0.1:9103", Workers: 4, Queue: 256, Mailbox: 8, PingSeconds: 15, DrainSeconds: 10}
 	if path != "" {
 		f, err := os.Open(path)
 		if err != nil {
@@ -48,7 +49,7 @@ func Load(path string) (Config, error) {
 			*p = v
 		}
 	}
-	for k, p := range map[string]*int{"WORKERS": &c.Workers, "QUEUE": &c.Queue, "MAILBOX": &c.Mailbox, "PING_SECONDS": &c.PingSeconds, "DRAIN_SECONDS": &c.DrainSeconds} {
+	for k, p := range map[string]*int{"LOG_EVERY": &c.LogEvery, "WORKERS": &c.Workers, "QUEUE": &c.Queue, "MAILBOX": &c.Mailbox, "PING_SECONDS": &c.PingSeconds, "DRAIN_SECONDS": &c.DrainSeconds} {
 		if v, ok := os.LookupEnv("YK_" + k); ok {
 			n, err := strconv.Atoi(v)
 			if err != nil {

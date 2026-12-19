@@ -11,6 +11,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"ykgo.local/core/internal/object"
+	"ykgo.local/core/internal/routing"
+	"ykgo.local/core/internal/task"
 	"ykgo.local/core/pkg/wire"
 )
 
@@ -24,6 +27,9 @@ type Module interface {
 
 type Counter interface{ Inc() }
 type Deps struct {
+	Tasks   *task.Queue
+	Objects object.Store
+	Routing *routing.Router
 	Config  func(module, key string) string
 	PG      *pgxpool.Pool
 	Redis   *redis.Client

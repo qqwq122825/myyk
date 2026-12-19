@@ -30,7 +30,7 @@ func TestModuleDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := p.deps
-	if d.PG != stores.DB || d.Redis != stores.Cache || d.Logger == nil || d.Config("probe", "x") != "ok" || d.Config("other", "x") != "" {
+	if d.Tasks == nil || d.Objects == nil || d.Routing == nil || d.PG != stores.DB || d.Redis != stores.Cache || d.Logger == nil || d.Config("probe", "x") != "ok" || d.Config("other", "x") != "" {
 		t.Fatal("dependency isolation")
 	}
 	d.Metrics("seen").Inc()
@@ -49,6 +49,7 @@ func TestModuleDependencies(t *testing.T) {
 		t.Fatal("missing module counter")
 	}
 	p.err = errors.New("init failed")
+	metrics = platform.NewMetrics()
 	if !errors.Is(init(), p.err) {
 		t.Fatal("init failure not propagated")
 	}

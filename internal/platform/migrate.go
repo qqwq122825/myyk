@@ -9,8 +9,11 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"ykgo.local/core/internal/lifecycle"
 	"ykgo.local/core/internal/module"
+	"ykgo.local/core/internal/object"
 	"ykgo.local/core/internal/store"
+	"ykgo.local/core/internal/task"
 )
 
 var versionName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
@@ -48,6 +51,13 @@ func migrationPlan(files fs.FS, mods []module.Module) ([]module.Migration, error
 }
 
 func Migrate(ctx context.Context, s *store.Stores, files fs.FS, mods ...module.Module) error {
+	return migrate(ctx, s, files, nil, mods...)
+}
+func MigrateAll(ctx context.Context, s *store.Stores, files fs.FS, mods ...module.Module) error {
+	core := []module.Migration{{Version: "@core/tasks-v1", SQL: task.Schema}, {Version: "@core/objects-v1", SQL: object.Schema}, {Version: "@core/months-v1", SQL: lifecycle.Schema}}
+	return migrate(ctx, s, files, core, mods...)
+}
+func migrate(ctx context.Context, s *store.Stores, files fs.FS, core []module.Migration, mods ...module.Module) error {
 	if s.DB == nil {
 		return errors.New("YK_POSTGRES required")
 	}
@@ -66,7 +76,7 @@ func Migrate(ctx context.Context, s *store.Stores, files fs.FS, mods ...module.M
 	if _, err = tx.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{s.Schema}.Sanitize()+"; CREATE TABLE IF NOT EXISTS schema_migrations(version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"); err != nil {
 		return err
 	}
-	for _, step := range plan {
+	for _, step := range append(core, plan...) {
 		tag, err := tx.Exec(ctx, "INSERT INTO schema_migrations(version) VALUES($1) ON CONFLICT DO NOTHING", step.Version)
 		if err != nil {
 			return err

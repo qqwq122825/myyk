@@ -42,6 +42,14 @@ func run(role string, setup Setup) error {
 	if err != nil {
 		return err
 	}
+	if role == "api" && setup != nil {
+		if cfg.Postgres == "" {
+			return errors.New("API requires YK_POSTGRES or postgres in config")
+		}
+		if flag.Arg(0) == "" && cfg.Redis == "" {
+			return errors.New("API requires YK_REDIS or redis in config")
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	schema := os.Getenv("YK_SCHEMA")
@@ -116,15 +124,25 @@ func run(role string, setup Setup) error {
 	}
 	var seq atomic.Uint64
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := fmt.Sprintf("%s-%d", role, seq.Add(1))
+		n := seq.Add(1)
+		id := fmt.Sprintf("%s-%d", role, n)
 		w.Header().Set("X-Request-ID", id)
 		if !ready.Load() && r.URL.Path != "/healthz" && r.URL.Path != "/metrics" {
 			http.Error(w, "draining", 503)
 			return
 		}
-		mux.ServeHTTP(w, r)
-		if role == "api" {
-			slog.Info("request", "request_id", id, "method", r.Method, "pattern", r.Pattern)
+		if role != "api" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		response := &observedResponse{ResponseWriter: w, code: http.StatusOK}
+		mux.ServeHTTP(response, r)
+		if response.code >= 400 || (n-1)%uint64(cfg.LogEvery) == 0 {
+			level := slog.LevelInfo
+			if response.code >= 400 {
+				level = slog.LevelWarn
+			}
+			slog.Log(r.Context(), level, "request", "request_id", id, "method", r.Method, "pattern", r.Pattern, "status", response.code)
 		}
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
@@ -166,4 +184,26 @@ func run(role string, setup Setup) error {
 	}
 	slog.Info("shutdown", "drained", err == nil)
 	return err
+}
+
+// Only wraps the HTTP API. Leave the WebSocket hijacker untouched.
+type observedResponse struct {
+	http.ResponseWriter
+	code int
+	sent bool
+}
+
+func (w *observedResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *observedResponse) WriteHeader(code int) {
+	if !w.sent && code >= 200 {
+		w.code = code
+		w.sent = true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+func (w *observedResponse) Write(b []byte) (int, error) {
+	if !w.sent {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(b)
 }

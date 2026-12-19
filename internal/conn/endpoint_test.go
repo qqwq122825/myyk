@@ -144,3 +144,41 @@ func TestCustomLifecycle(t *testing.T) {
 		t.Fatal("idle read timeout", err)
 	}
 }
+
+func TestFragmentedMessageLimit(t *testing.T) {
+	url, _ := newPaths(t)
+	for _, n := range []int{0, 1025, 65536, 65537} {
+		c := connect(t, url+"/echo/ws")
+		w, err := c.NextWriter(websocket.TextMessage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := bytes.Repeat([]byte("a"), n)
+		for pos := 0; pos < n; pos += 700 {
+			if _, err = w.Write(data[pos:min(pos+700, n)]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err = w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		_, got, err := c.ReadMessage()
+		if n > 65536 {
+			if !websocket.IsCloseError(err, 1009) {
+				t.Fatal(n, err)
+			}
+		} else if err != nil || !bytes.Equal(got, data) {
+			t.Fatal(n, len(got), err)
+		}
+	}
+}
+
+func TestOutputBuckets(t *testing.T) {
+	for _, n := range []int{8193, 16000, 65000, 65546, 100000, 200000, 600000, 1048586} {
+		b := getOutput(n)
+		if len(b) != n || cap(b) < n {
+			t.Fatal(n)
+		}
+		releaseOutput(b)
+	}
+}

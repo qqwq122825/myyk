@@ -119,7 +119,7 @@ func (Console) Setup(action string, mux *http.ServeMux, s *store.Stores) error {
 		if err != nil {
 			return err
 		}
-		if platform.Migrate(ctx, s, dir, module.Registered()...) != nil {
+		if platform.MigrateAll(ctx, s, dir, module.Registered()...) != nil {
 			return errors.New("migration failed: check YK_POSTGRES, schema and grants")
 		}
 		fmt.Println("migrations ready")

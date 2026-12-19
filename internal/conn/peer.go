@@ -106,7 +106,8 @@ func (c *peer) enqueue(b []byte) error {
 			return nil
 		default:
 			select {
-			case <-c.out:
+			case dropped := <-c.out:
+				releaseOutput(dropped)
 				c.hub.metrics.Dropped.Inc()
 			default:
 			}
@@ -122,6 +123,12 @@ func (c *peer) write(p []byte) error {
 	return err
 }
 
+func (c *peer) writeOwned(b []byte) error {
+	err := c.write(b)
+	releaseOutput(b)
+	return err
+}
+
 // Batch only already-queued frames; never wait to fill a batch.
 var blocks = sync.Pool{New: func() any { return new([8192]byte) }}
 
@@ -133,7 +140,7 @@ func (c *peer) flush() error {
 	if remaining == 1 {
 		select {
 		case b := <-c.out:
-			if err := c.write(b); err != nil {
+			if err := c.writeOwned(b); err != nil {
 				return err
 			}
 			c.hub.metrics.Out.Inc()
@@ -163,6 +170,13 @@ func (c *peer) flush() error {
 				if err := send(); err != nil {
 					return err
 				}
+			}
+			if len(frame) > cap(b) {
+				if err := c.writeOwned(frame); err != nil {
+					return err
+				}
+				c.hub.metrics.Out.Inc()
+				continue
 			}
 			b = append(b, frame...)
 			count++
@@ -326,7 +340,7 @@ func (c *peer) run(initial []byte) error {
 					err = c.control(h, &r)
 				}
 			case c.ep != nil && (h.OpCode == ws.OpBinary || (h.OpCode == ws.OpText && c.ep.TextFrames)):
-				err = c.dispatch(h.OpCode, &r)
+				err = c.dispatch(h, &r, br)
 			case c.ep == nil && h.OpCode == ws.OpBinary:
 				err = c.message(&r, br)
 			default:

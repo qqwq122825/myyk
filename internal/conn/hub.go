@@ -55,20 +55,24 @@ func New(mods []module.Module, m *platform.Metrics, size int, ping time.Duration
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.upgrade(w, r, nil) }
 func (h *Hub) upgrade(w http.ResponseWriter, r *http.Request, ep *endpoint) {
 	if h.stopping.Load() {
+		h.metrics.RejectedWS.Inc()
 		http.Error(w, "draining", 503)
 		return
 	}
 	// Local, non-browser transport. Do not accept cross-origin browser upgrades.
 	if r.Header.Get("Origin") != "" {
+		h.metrics.RejectedWS.Inc()
 		http.Error(w, "origin not allowed", 403)
 		return
 	}
 	if ep != nil && ep.Accept != nil && ep.Accept(r) != nil {
+		h.metrics.RejectedWS.Inc()
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	nc, rw, _, err := (ws.HTTPUpgrader{Timeout: 3 * time.Second}).Upgrade(r, w)
 	if err != nil {
+		h.metrics.RejectedWS.Inc()
 		if nc != nil {
 			nc.Close()
 		}
@@ -88,6 +92,7 @@ func (h *Hub) upgrade(w http.ResponseWriter, r *http.Request, ep *endpoint) {
 	h.mu.Lock()
 	if h.stopping.Load() {
 		h.mu.Unlock()
+		h.metrics.RejectedWS.Inc()
 		nc.Close()
 		return
 	}

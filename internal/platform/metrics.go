@@ -10,6 +10,8 @@ import (
 )
 
 type Metrics struct {
+	RejectedWS                                                  prometheus.Counter
+	QueueWait                                                   prometheus.Histogram
 	Registry                                                    *prometheus.Registry
 	Active, Pending                                             prometheus.Gauge
 	In, Out, Dropped, Timeouts, Jobs, Failed, Retries, Rejected prometheus.Counter
@@ -32,7 +34,9 @@ func NewMetrics() *Metrics {
 		In: counter("messages_in", "Valid messages received."), Out: counter("messages_out", "Messages written."), Dropped: counter("dropped", "Evicted outbound frames."),
 		Timeouts: counter("pong_timeouts", "Missing pong."), Jobs: counter("jobs", "Successful jobs."), Failed: counter("failed", "Failed jobs."), Retries: counter("retries", "Retry attempts."), Rejected: counter("rejected", "Rejected schedules."),
 		Latency: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "yk_dispatch_seconds", Help: "Handler and immediate flush time (not network RTT).", Buckets: []float64{.00001, .00005, .0001, .0005, .001, .005, .01, .025, .05, .1, .5, 1}})}
-	r.MustRegister(m.Latency, prometheus.NewGoCollector(), prometheus.NewProcessCollector(prometheus.ProcessCollectorOpts{}))
+	m.RejectedWS = counter("ws_rejected", "Rejected WebSocket upgrades.")
+	m.QueueWait = prometheus.NewHistogram(prometheus.HistogramOpts{Name: "yk_queue_wait_seconds", Help: "Time in the in-process worker queue."})
+	r.MustRegister(m.QueueWait, m.Latency, prometheus.NewGoCollector(), prometheus.NewProcessCollector(prometheus.ProcessCollectorOpts{}))
 	return m
 }
 

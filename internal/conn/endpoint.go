@@ -1,8 +1,9 @@
 package conn
 
 import (
-	"bytes"
+	"bufio"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -72,10 +73,27 @@ func (c *peer) raw(op ws.OpCode, data []byte) error {
 	if int64(len(data)) > c.ep.MaxFrameBytes {
 		return wsutil.ErrFrameTooLarge
 	}
-	packet, err := ws.CompileFrame(ws.NewFrame(op, true, data))
-	if err != nil {
-		return err
+	// A single owned allocation; callback storage may be reused immediately.
+	n := len(data)
+	h := 2
+	if n > 65535 {
+		h = 10
+	} else if n >= 126 {
+		h = 4
 	}
+	packet := getOutput(h + n)
+	packet[0] = 0x80 | byte(op)
+	switch h {
+	case 2:
+		packet[1] = byte(n)
+	case 4:
+		packet[1] = 126
+		binary.BigEndian.PutUint16(packet[2:], uint16(n))
+	case 10:
+		packet[1] = 127
+		binary.BigEndian.PutUint64(packet[2:], uint64(n))
+	}
+	copy(packet[h:], data)
 	return c.enqueue(packet)
 }
 
@@ -101,29 +119,55 @@ func (c *peer) deadline() time.Time {
 	return c.next
 }
 
-var buffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+// Keep the 1 MiB pool off the small-frame path. Fragmented messages
+// grow only as data arrives, and are still limited across all fragments.
+var messagePools = [...]sync.Pool{
+	{New: func() any { b := make([]byte, 1025); return &b }},
+	{New: func() any { b := make([]byte, (64<<10)+1); return &b }},
+	{New: func() any { b := make([]byte, (1<<20)+1); return &b }},
+}
 var invalidText = errors.New("invalid UTF-8")
 
-func (c *peer) dispatch(op ws.OpCode, r io.Reader) error {
+func (c *peer) dispatch(h ws.Header, r io.Reader, br *bufio.Reader) error {
 	ep := c.ep
-	buf := buffers.Get().(*bytes.Buffer)
-	buf.Reset()
-	defer func() {
-		if buf.Cap() <= 128<<10 {
-			buffers.Put(buf)
-		}
-	}()
-	n, err := buf.ReadFrom(io.LimitReader(r, ep.MaxFrameBytes+1))
-	if err != nil {
-		return err
-	}
-	if n > ep.MaxFrameBytes {
+	if h.Length > ep.MaxFrameBytes {
 		return wsutil.ErrFrameTooLarge
 	}
+	level := 0
+	if h.Length > 64<<10 {
+		level = 2
+	} else if h.Length > 1024 {
+		level = 1
+	}
+	buf := messagePools[level].Get().(*[]byte)
+	defer func() { messagePools[level].Put(buf) }()
+	n := 0
+	for {
+		end := min(len(*buf), int(ep.MaxFrameBytes)+1)
+		k, err := r.Read((*buf)[n:end])
+		n += k
+		if int64(n) > ep.MaxFrameBytes {
+			return wsutil.ErrFrameTooLarge
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if n == end {
+			next := messagePools[level+1].Get().(*[]byte)
+			copy(*next, (*buf)[:n])
+			messagePools[level].Put(buf)
+			level++
+			buf = next
+		}
+	}
+	data := (*buf)[:n:n]
 	start := time.Now()
 	cb := ep.OnBinary
-	if op == ws.OpText {
-		if !utf8.Valid(buf.Bytes()) {
+	if h.OpCode == ws.OpText {
+		if !utf8.Valid(data) {
 			return invalidText
 		}
 		cb = ep.OnText
@@ -135,10 +179,58 @@ func (c *peer) dispatch(op ws.OpCode, r io.Reader) error {
 		c.idle = start.Add(ep.ReadTimeout)
 	}
 	c.hub.metrics.In.Inc()
-	cb(c, buf.Bytes())
-	err = c.flush()
+	cb(c, data)
+	var err error
+	if br.Buffered() == 0 || len(c.out) >= min(8, cap(c.out)) || n >= 8192 {
+		err = c.flush()
+	}
 	c.hub.metrics.Latency.Observe(time.Since(start).Seconds())
 	return err
 }
 
 var wireUnsupported = errors.New("unsupported message type")
+
+// Bounded reuse for bulk replies. Small packets keep the allocator fast path;
+// do not reserve a large buffer per connection, or cache arbitrary sizes.
+type outputClass struct {
+	size int
+	free chan []byte
+}
+
+var classes = [...]outputClass{
+	{(16 << 10) + 4, make(chan []byte, 16)},
+	{(64 << 10) + 10, make(chan []byte, 8)},
+	{(256 << 10) + 10, make(chan []byte, 4)},
+	{(1 << 20) + 10, make(chan []byte, 2)},
+}
+
+func outputCache(n int) *outputClass {
+	if n <= 8192 {
+		return nil
+	}
+	for i := range classes {
+		if n <= classes[i].size {
+			return &classes[i]
+		}
+	}
+	return nil
+}
+func getOutput(n int) []byte {
+	if cache := outputCache(n); cache != nil {
+		select {
+		case b := <-cache.free:
+			return b[:n]
+		default:
+			return make([]byte, n, cache.size)
+		}
+	}
+	return make([]byte, n)
+}
+func releaseOutput(b []byte) {
+	if cache := outputCache(cap(b)); cache != nil && cache.size == cap(b) {
+		select {
+		case cache.free <- b:
+		default:
+		}
+	}
+}
