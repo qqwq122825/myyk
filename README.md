@@ -73,6 +73,8 @@ bin/worker
 
 ### 模块接入
 
+可选 Redis Pub/Sub 路由和 S3/MinIO 对象存储，默认不启用。见[配置及投递语义](docs/extensions.md#可选传输与配置)。联测：`python3 scripts/verify-transports.py`。
+
 - 在目标进程中注册 Module。启动时先调用 Init(Deps)，再挂载路由或启动任务。Deps 共享 PG 与 Redis 客户端，未配置即为 nil，模块不要关闭它们。Config 只读取当前模块的字符串配置，例如 JSON 中的 `"modules":{"echo":{"label":"local"}}`。Metrics("http_requests") 在 Echo 下对应 `yk_module_echo_http_requests_total`。
 - 每个模块使用独立 Router。Use 只影响此后注册的路由，Group("/v1") 继承分组创建时的中间件。支持方法与路径参数，如 `POST /items/{id}`。GET /echo?q=hello 仍返回 hello，新增 X-Echo-Module 响应头。
 - WSModule 可选。WebSockets 中用 Upgrade 注册路径，Accept 在升级前读取请求并可拒绝；禁止浏览器 Origin 的规则仍然优先。/echo/ws 回显文本和二进制，单条消息含分片共 ≤64 KiB；路径上限可设 1 字节到 1 MiB。ReadTimeout 为完整应用消息的空闲超时，0 表示只检查心跳。关闭后取消连接上下文并触发 OnClose。自定义路径用 SendText / SendBinary，原 /ws 通过 WireModule 和 Send 保留。

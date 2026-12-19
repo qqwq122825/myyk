@@ -51,9 +51,13 @@ type Bucket struct {
 func Local(root *os.Root) *Bucket     { return &Bucket{root: root} }
 func Shared(pg *pgxpool.Pool) *Bucket { return &Bucket{pg: pg} }
 func (b *Bucket) Register(r prometheus.Registerer) {
-	b.failed = prometheus.NewCounter(prometheus.CounterOpts{Name: "yk_object_write_failures_total", Help: "Failed object writes."})
-	b.usage = prometheus.NewGauge(prometheus.GaugeOpts{Name: "yk_object_bytes", Help: "Bytes at last usage scan."})
-	r.MustRegister(b.failed, b.usage)
+	b.failed, b.usage = registerMetrics(r)
+}
+func registerMetrics(r prometheus.Registerer) (prometheus.Counter, prometheus.Gauge) {
+	failed := prometheus.NewCounter(prometheus.CounterOpts{Name: "yk_object_write_failures_total", Help: "Failed object writes."})
+	usage := prometheus.NewGauge(prometheus.GaugeOpts{Name: "yk_object_bytes", Help: "Bytes at last usage scan."})
+	r.MustRegister(failed, usage)
+	return failed, usage
 }
 func valid(k string) bool {
 	return len(k) > 0 && len(k) <= 120 && utf8.ValidString(k) && !strings.ContainsRune(k, 0)
@@ -189,7 +193,8 @@ func (b *Bucket) Delete(ctx context.Context, k string) error {
 }
 
 // A bounded in-process read capability, not an HTTP URL or a bearer token.
-func (b *Bucket) Grant(k string, ttl time.Duration) (Ticket, error) {
+func (b *Bucket) Grant(k string, ttl time.Duration) (Ticket, error) { return grant(b, k, ttl) }
+func grant(b Store, k string, ttl time.Duration) (Ticket, error) {
 	if !valid(k) || ttl <= 0 || ttl > time.Hour {
 		return nil, fs.ErrInvalid
 	}

@@ -63,7 +63,10 @@ func run(role string, setup Setup) error {
 	defer s.Close()
 	metrics := platform.NewMetrics()
 	mods := module.Registered()
-	if err := initModules(mods, cfg, s, metrics); err != nil {
+	var links transports
+	defer links.Close()
+	// Keep routing available while the HTTP and worker shutdown paths drain.
+	if err := links.initModules(context.WithoutCancel(ctx), mods, cfg, s, metrics); err != nil {
 		return err
 	}
 	mux := http.NewServeMux()

@@ -6,9 +6,10 @@ package routing
 import (
 	"context"
 	"errors"
-	"github.com/google/uuid"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 var ErrOffline = errors.New("offline or stale owner")
@@ -50,7 +51,7 @@ func (r *Router) Bind(ctx context.Context, key string, ttl time.Duration, receiv
 	r.mu.Lock()
 	if _, ok := r.local[key]; ok {
 		r.mu.Unlock()
-		return Owner{}, errors.New("already bound")
+		return Owner{}, ErrBound
 	}
 	r.local[key] = binding{owner, receive}
 	r.mu.Unlock()

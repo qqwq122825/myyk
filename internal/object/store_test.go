@@ -2,11 +2,12 @@ package object
 
 import (
 	"errors"
-	"github.com/prometheus/client_golang/prometheus"
 	"io/fs"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 	"ykgo.local/core/internal/testdb"
 )
 
@@ -25,7 +26,10 @@ func TestStore(t *testing.T) {
 		exercise(t, Shared(pg), Shared(pg))
 	})
 }
-func exercise(t *testing.T, b *Bucket, reader Store) {
+func exercise(t *testing.T, b interface {
+	Store
+	Register(prometheus.Registerer)
+}, reader Store) {
 	b.Register(prometheus.NewRegistry())
 	ctx := t.Context()
 	for range 2 {

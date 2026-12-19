@@ -49,3 +49,27 @@ func TestSampling(t *testing.T) {
 		t.Fatal(c.LogEvery, err)
 	}
 }
+
+func TestTransportConfig(t *testing.T) {
+	for _, k := range []string{"YK_ROUTING", "YK_REDIS", "YK_OBJECT_BACKEND", "YK_POSTGRES", "YK_S3_REGION", "YK_S3_BUCKET"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("YK_ROUTING", "redis")
+	if _, err := Load(""); err == nil {
+		t.Fatal("missing Redis was accepted")
+	}
+	t.Setenv("YK_REDIS", "unix:///tmp/test.sock")
+	t.Setenv("YK_OBJECT_BACKEND", "s3")
+	if _, err := Load(""); err == nil {
+		t.Fatal("missing S3 config was accepted")
+	}
+	t.Setenv("YK_S3_BUCKET", "local-test")
+	t.Setenv("YK_S3_REGION", "us-east-1")
+	if _, err := Load(""); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("YK_OBJECT_BACKEND", "unknown")
+	if _, err := Load(""); err == nil {
+		t.Fatal("unknown backend accepted")
+	}
+}

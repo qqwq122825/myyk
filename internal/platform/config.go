@@ -13,18 +13,23 @@ import (
 )
 
 type Config struct {
-	LogEvery     int                          `json:"log_every"`
-	Modules      map[string]map[string]string `json:"modules"`
-	API          string                       `json:"api"`
-	WS           string                       `json:"ws"`
-	Worker       string                       `json:"worker"`
-	Postgres     string                       `json:"postgres"`
-	Redis        string                       `json:"redis"`
-	Workers      int                          `json:"workers"`
-	Queue        int                          `json:"queue"`
-	Mailbox      int                          `json:"mailbox"`
-	PingSeconds  int                          `json:"ping_seconds"`
-	DrainSeconds int                          `json:"drain_seconds"`
+	Routing       string                       `json:"routing"`
+	ObjectBackend string                       `json:"object_backend"`
+	S3Endpoint    string                       `json:"s3_endpoint"`
+	S3Region      string                       `json:"s3_region"`
+	S3Bucket      string                       `json:"s3_bucket"`
+	LogEvery      int                          `json:"log_every"`
+	Modules       map[string]map[string]string `json:"modules"`
+	API           string                       `json:"api"`
+	WS            string                       `json:"ws"`
+	Worker        string                       `json:"worker"`
+	Postgres      string                       `json:"postgres"`
+	Redis         string                       `json:"redis"`
+	Workers       int                          `json:"workers"`
+	Queue         int                          `json:"queue"`
+	Mailbox       int                          `json:"mailbox"`
+	PingSeconds   int                          `json:"ping_seconds"`
+	DrainSeconds  int                          `json:"drain_seconds"`
 }
 
 func Load(path string) (Config, error) {
@@ -44,7 +49,10 @@ func Load(path string) (Config, error) {
 			return c, errors.New("invalid trailing config")
 		}
 	}
-	for k, p := range map[string]*string{"API": &c.API, "WS": &c.WS, "WORKER": &c.Worker, "POSTGRES": &c.Postgres, "REDIS": &c.Redis} {
+	for k, p := range map[string]*string{
+		"ROUTING": &c.Routing, "OBJECT_BACKEND": &c.ObjectBackend,
+		"S3_ENDPOINT": &c.S3Endpoint, "S3_REGION": &c.S3Region, "S3_BUCKET": &c.S3Bucket,
+		"API": &c.API, "WS": &c.WS, "WORKER": &c.Worker, "POSTGRES": &c.Postgres, "REDIS": &c.Redis} {
 		if v, ok := os.LookupEnv("YK_" + k); ok {
 			*p = v
 		}
@@ -60,6 +68,28 @@ func Load(path string) (Config, error) {
 		if *p < 1 || *p > 65536 {
 			return c, fmt.Errorf("out of range YK_%s", k)
 		}
+	}
+	switch c.Routing {
+	case "", "local":
+	case "redis":
+		if c.Redis == "" {
+			return c, errors.New("routing=redis requires YK_REDIS")
+		}
+	default:
+		return c, errors.New("routing must be local or redis")
+	}
+	switch c.ObjectBackend {
+	case "":
+	case "pg":
+		if c.Postgres == "" {
+			return c, errors.New("object_backend=pg requires YK_POSTGRES")
+		}
+	case "s3":
+		if c.S3Region == "" || c.S3Bucket == "" {
+			return c, errors.New("object_backend=s3 requires YK_S3_REGION and YK_S3_BUCKET")
+		}
+	default:
+		return c, errors.New("object_backend must be pg or s3")
 	}
 	if c.Workers > 1024 || c.Mailbox > 1024 {
 		return c, errors.New("excessive concurrency or mailbox")
