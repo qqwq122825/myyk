@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 umask 077
 schema=ykgo
 base="$(pwd -P)/.local"
-unset YK_DEMO_UI YK_INIT_USERNAME
+unset YK_DEMO_UI YK_INIT_USERNAME YK_INSTALL_DIR YK_INSTALL_ORIGIN
+web=no
 install_only=no
 if [[ "${1:-}" == --demo ]]; then
  base="$(pwd -P)/.demo"
@@ -14,11 +15,17 @@ if [[ "${1:-}" == --demo ]]; then
  export YK_API=127.0.0.1:9180 YK_WS=127.0.0.1:9182 YK_WORKER=127.0.0.1:9183
  export YK_ORIGINS=http://127.0.0.1:9180,http://localhost:9180 YK_SECURE_COOKIES=false
  export YK_DEMO_UI="$base/ui"
+elif [[ "${1:-}" == --web ]]; then
+ web=yes
+ command -v openssl >/dev/null || { echo '需要 openssl 生成安装码' >&2; exit 1; }
+ export YK_INSTALL_DIR="$base" YK_INSTALL_ORIGIN="http://${YK_API:-127.0.0.1:9101}"
+ export YK_ORIGINS="$YK_INSTALL_ORIGIN" YK_SECURE_COOKIES=false
+ unset YK_ROUTING YK_OBJECT_BACKEND YK_TEST_POSTGRES
 elif [[ "${1:-}" == --install ]]; then
  install_only=yes
  unset YK_ROUTING YK_OBJECT_BACKEND YK_TEST_POSTGRES
 elif [[ $# -ne 0 ]]; then
- echo "Usage: $0 [--demo|--install]" >&2; exit 2
+ echo "Usage: $0 [--demo|--install|--web]" >&2; exit 2
 fi
 if [[ -L "$base" ]]; then echo "Refusing a symlinked data directory" >&2; exit 1; fi
 mkdir -p "$base/objects"
@@ -76,7 +83,16 @@ else
  source scripts/install-lib.sh
  lock="$base/install.lock"
  create_admin() { YK_INIT_USERNAME="$name" bin/api init-admin; }
- ensure_admin "$existing"
+ if [[ "$web" == yes ]]; then
+   if [[ -e "$lock" || -L "$lock" ]]; then
+     read_lock
+     [[ -z "$password_file" ]] || die '已有命令行密码文件配置，请勿混用网页安装。'
+   fi
+ elif [[ -s "$base/install.key" && -z "$existing" ]]; then
+   die '网页安装尚未完成，请执行 ./install web。'
+ else
+   ensure_admin "$existing"
+ fi
 fi
 if [[ "$schema" == ykgo_demo ]]; then bin/api seed-demo; fi
 printf '%s\n' "$$" >"$base/running/pid"
@@ -84,7 +100,15 @@ for role in api ws worker; do "bin/$role" & children+=("$!"); done
 if [[ "$schema" != ykgo_demo ]]; then
  for role in api ws worker; do ./deploy/ready.sh "$role"; done
  for p in "${children[@]}"; do kill -0 "$p"; done
- if [[ ! -f "$lock" || "${state:-}" != ready ]]; then finish_lock; fi
+ if [[ "$web" == yes ]]; then
+   if [[ -z "$existing" && "${state:-}" != ready ]]; then
+     ./scripts/issue-install-key.sh "$base"
+     echo "一次性安装码文件：$base/install.key"
+   fi
+   echo "网页安装入口：$YK_INSTALL_ORIGIN/install"
+ elif [[ ! -f "$lock" || "${state:-}" != ready ]]; then
+   finish_lock
+ fi
  if [[ "$install_only" == yes ]]; then echo '本地初始化完成，服务自检通过。用 ./install start 前台启动。'; exit 0; fi
 fi
 while true; do

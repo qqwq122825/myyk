@@ -158,6 +158,11 @@ func (Console) Setup(action string, mux *http.ServeMux, s *store.Stores) error {
 			return err
 		}
 	}
+	if !a.demo {
+		if err := mountInstaller(mux, s, a.origins); err != nil {
+			return err
+		}
+	}
 	if s.DB != nil {
 		a.dummy = hashPassword(secret())
 	}

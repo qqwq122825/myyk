@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{if eq .State "form"}}首次安装{{else if eq .State "success"}}安装完成{{else if eq .State "locked"}}系统已安装{{else}}安装暂不可用{{end}} · YKGO</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f4f5;color:#182d32;font:15px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh;display:grid;place-items:center;padding:32px 20px}
+main{width:min(100%,906px);display:grid;grid-template-columns:35% 1fr;border-radius:24px;overflow:hidden;background:white;box-shadow:0 22px 65px #14303214,0 2px 6px #14303209}
+aside{display:flex;flex-direction:column;position:relative;isolation:isolate;padding:38px 32px;color:white;background:linear-gradient(155deg,#112e34,#124b4b 76%,#136055);overflow:hidden}
+.brand{display:flex;align-items:center;gap:11px;font-weight:750;font-size:21px;letter-spacing:2px}
+.brand svg{width:33px;height:33px}
+small{color:#a0ccc8;font-size:12px;letter-spacing:2px}
+ol{list-style:none;padding:0;margin:55px 0 75px}
+li{display:flex;align-items:center;gap:13px;font-size:15px;color:#b3cecb;position:relative}
+li+li{margin-top:28px}
+li+li:before{content:"";height:24px;width:1px;position:absolute;top:-26px;left:15px;background:#ffffff38}
+li span{display:grid;place-items:center;border:1px solid #ffffff42;width:31px;height:31px;border-radius:50%;font:13px system-ui}
+.done span{color:#85ebcb;border-color:#67cbb18a}
+.active{color:white;font-weight:600}
+.active span{color:#0c413b;background:#7ee5be;border-color:#7ee5be}
+.host{margin-top:auto;overflow-wrap:anywhere;color:#e1f9f4;font-size:14px}
+.waves{position:absolute;width:150%;left:-25%;bottom:-20px;z-index:-1;opacity:.25}
+section{padding:44px 50px 40px;align-self:center;min-width:0}
+h1{font-size:27px;letter-spacing:.02em;margin:0 0 6px;line-height:1.45}
+p{color:#63747b;margin:0 0 20px;line-height:1.8}
+label{display:block;font-weight:600;margin-top:16px;font-size:14px}
+input{display:block;width:100%;font:inherit;font-weight:400;margin-top:6px;border:1px solid #cdd9da;border-radius:9px;padding:10px 12px;background:#fcfdfd;color:inherit}
+input:focus{outline:3px solid #18a88520;border-color:#13826d}
+input::placeholder{color:#889799}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pair label{min-width:0}
+button{width:100%;border:0;border-radius:10px;margin-top:26px;padding:13px;background:#087963;color:white;font:600 16px system-ui;cursor:pointer}
+button:hover{background:#055f50}
+button:focus-visible{outline:3px solid #58d1b2;outline-offset:3px}
+.notice,.error{padding:14px 16px;border-radius:10px;background:#edf8f5;color:#156653;margin:18px 0 0;font-size:14px}
+.error{background:#fff2ea;color:#9c421d}
+.hint{font-size:13px;color:#64787c;margin:6px 0 0}
+code{font: .95em ui-monospace,monospace}
+.mark{display:grid;place-items:center;width:53px;height:53px;border-radius:17px;background:#e6f6ef;color:#087963;margin-bottom:22px}
+.mark svg{width:29px;height:29px}
+@media(max-width:730px){
+ body{padding:16px 12px}main{display:block;max-width:525px;border-radius:18px}
+ aside{padding:20px 24px}.brand{font-size:18px}.brand svg{width:28px;height:28px}
+ ol{display:flex;gap:16px;margin:21px 0 0;justify-content:space-between}
+ li{font-size:12px;gap:6px}li+li{margin:0}li+li:before,.host,.waves{display:none}
+ li span{width:22px;height:22px;font-size:11px}
+ section{padding:28px 24px}h1{font-size:23px}input{font-size:16px}
+}
+@media(max-width:510px){.pair{display:block}ol{gap:4px}li{gap:4px}aside{padding:18px}}
+</style>
+</head>
+<body>
+{{$finished := or (eq .State "success") (eq .State "locked")}}
+<main>
+<aside>
+<div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#8aefc9" d="M1 4h8l7 10 7-10h8L19.5 20v8h-7v-8Z"/><path fill="#fff" d="M1 4h8l7 10-4 5Z"/></svg>YKGO <small>安装向导</small></div>
+<ol>
+<li class="{{if eq .State "offline"}}active{{else}}done{{end}}"><span>{{if eq .State "offline"}}1{{else}}✓{{end}}</span>环境检查</li>
+<li class="{{if $finished}}done{{else if eq .State "form"}}active{{end}}"><span>{{if $finished}}✓{{else}}2{{end}}</span>管理员</li>
+<li class="{{if $finished}}active{{end}}"><span>3</span>安装完成</li>
+</ol>
+<svg class="waves" viewBox="0 0 420 240" fill="none" stroke="#86f1cc" aria-hidden="true">
+<defs><path id="wave" d="M0 98Q112 -18 216 84T420 56"/></defs>
+{{range $i := 16}}<use href="#wave" y="{{$i}}0"/>{{end}}
+</svg>
+<div class="host"><small>部署站点</small><br>{{.Origin}}</div>
+</aside>
+<section>
+{{if eq .State "form"}}
+<h1>创建超级管理员</h1>
+<p>数据库和缓存已就绪。请设置第一个管理账号。</p>
+{{if .Message}}<div role="alert" class="error">{{.Message}}</div>{{end}}
+<form method="post" action="/install" autocomplete="off">
+<label>一次性安装码<input required name="key" type="password" autocomplete="off" placeholder="粘贴服务器生成的安装码" aria-describedby="key-help"></label>
+<p class="hint" id="key-help">由服务器管理员从私有文件 <code>install.key</code> 获取。</p>
+<label>管理员用户名<input required name="username" autocomplete="username" minlength="2" maxlength="32" placeholder="例如 admin" spellcheck="false" autocapitalize="none" aria-describedby="name-help"></label>
+<p class="hint" id="name-help">2–32 位字母、数字、点、下划线或短线。创建后不可改名。</p>
+<div class="pair">
+<label>登录密码<input required name="password" type="password" autocomplete="new-password" minlength="8" placeholder="8–128 个字符"></label>
+<label>确认密码<input required name="confirm" type="password" autocomplete="new-password" minlength="8" placeholder="再次输入密码"></label>
+</div>
+<button type="submit">完成安装 →</button>
+<p class="hint">安装完成后将自动锁定此入口，不再允许创建初始账号。</p>
+</form>
+{{else if $finished}}
+<div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{if eq .State "success"}}<path d="m4 12 5 5L20 6"/>{{else}}<rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/>{{end}}</svg></div>
+{{if eq .State "success"}}<h1>安装完成</h1>
+<p>超级管理员已创建，一次性安装码已删除。请妥善保管登录凭据。</p>
+{{else}}<h1>系统已安装</h1><p>安装入口已锁定，不能重复安装或重置管理员账号。</p>{{end}}
+{{if .Message}}<div class="error" role="alert">{{.Message}}</div>{{end}}
+<div class="notice"><strong>请管理员关闭安装入口</strong><br>在宝塔站点配置中移除 <code>/install</code> 的反向代理规则，保存并重载。请保留 <code>install.lock</code>，不要删除数据库。</div>
+{{else}}
+<h1>暂时无法安装</h1><p role="alert">{{.Message}}</p>
+{{end}}
+</section>
+</main>
+</body>
+</html>
