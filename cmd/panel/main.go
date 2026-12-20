@@ -73,10 +73,27 @@ func configure(origin, listen, data string) error {
 	if os.Getenv("YK_REDIS") == "" {
 		os.Setenv("YK_REDIS", "redis://127.0.0.1:6379/0")
 	}
-	if os.Getenv("YK_COOKIE_PREFIX") == "" {
+	// Explicit empty prefix preserves sessions when migrating the existing site.
+	if _, configured := os.LookupEnv("YK_COOKIE_PREFIX"); !configured {
 		os.Setenv("YK_COOKIE_PREFIX", "ykgo_panel_")
 	}
 	return nil
+}
+
+// Raise only this process's soft FD limit, never the host's hard/global limits.
+func prepareFileLimit() (uint64, error) {
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit); err != nil {
+		return 0, err
+	}
+	want := min(limit.Max, uint64(65535))
+	if limit.Cur < want {
+		limit.Cur = want
+		if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limit); err != nil {
+			return 0, err
+		}
+	}
+	return limit.Cur, nil
 }
 
 func main() {
@@ -112,6 +129,12 @@ func main() {
 			os.Exit(1)
 		}
 		defer lock.Close()
+		files, err := prepareFileLimit()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "cannot prepare process file limit:", err)
+			os.Exit(1)
+		}
+		fmt.Fprintln(os.Stderr, "Process open-file soft limit:", files)
 	}
 	fmt.Fprintln(os.Stderr, "YKGO single-project mode: UI/API/WS/Worker on", *listen, "; first setup at", *origin+"/install")
 	fmt.Fprintln(os.Stderr, "Installation access file is in the private project data directory; view it in the panel file manager. No default admin/password.")
