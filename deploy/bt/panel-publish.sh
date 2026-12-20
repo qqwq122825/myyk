@@ -8,7 +8,7 @@ if [[ "${1:-}" == --help ]]; then
     echo 'Keep the task schedule disabled. Never start the legacy /opt/ykgo/web binary.'
     exit 0
 fi
-[[ $# == 0 ]] || { echo 'No arguments expected; use --help' >&2; exit 2; }
+# BaoTa supplies runtime task arguments. They are deliberately ignored, never evaluated.
 [[ $EUID == 0 ]] || { echo 'Run through the authorized server administrator/panel' >&2; exit 1; }
 [[ -f /etc/ykgo/ui-origin && -x /opt/ykgo/deploy/check-ui.py && -x /opt/ykgo/deploy/sync.sh ]] || {
     echo 'Reviewed deployment/public UI configuration is missing; nothing changed.' >&2; exit 1;

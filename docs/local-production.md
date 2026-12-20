@@ -12,6 +12,16 @@
 
 任务只操作代码、release 与四个应用服务，不重启数据库，也不把本地数据库或本地管理员密码同步到线上。
 
+也可以不用图形化按钮，在服务器管理员终端执行同一份已审查脚本：
+
+```sh
+cd /opt/ykgo/src
+git pull --ff-only
+bash deploy/bt/panel-publish.sh
+```
+
+若不是 root，最后一行使用 `sudo bash deploy/bt/panel-publish.sh`。脚本会再次检查受信 `main`，也可只运行最后一行完成拉取与发布。首次执行会停止之前的自动同步 timer，以后由你手动决定上线时间。任务必须用 Bash；宝塔传入的任务运行参数会被忽略，不参与命令拼接。
+
 ## 1. 唯一源码与运行角色
 
 - UI：`web/index.html` → `web/src/main.tsx`，React + TypeScript + Ant Design；生产资源由 `web/package-lock.json` 锁定依赖并构建。
