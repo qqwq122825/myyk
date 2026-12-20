@@ -141,5 +141,33 @@ class PanelUpdate(unittest.TestCase):
         self.assertFalse((self.work / "bin/ykgo").exists())
 
 
+class PanelBuildEnvironment(unittest.TestCase):
+    def cache_env(self, root, **overrides):
+        # Execute the exact environment block, without replacing a real binary.
+        script = (ROOT / "scripts/panel-build.sh").read_text()
+        block = script.split("# BaoTa manual tasks", 1)[1].split("lock=bin/.panel-build-lock", 1)[0].split("\n", 1)[1]
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("HOME", "GOPATH", "GOMODCACHE", "GOCACHE", "XDG_CACHE_HOME")}
+        env.update(GOTOOLCHAIN="local", **overrides)
+        result = subprocess.run(["bash", "-c", "set -euo pipefail\n" + block + "\ngo env GOMODCACHE GOCACHE"],
+                                cwd=root, env=env, text=True, capture_output=True, check=True)
+        return result.stdout.splitlines()
+
+    def test_no_home_uses_ignored_project_cache(self):
+        with tempfile.TemporaryDirectory(prefix="ykgo-cache-env-") as tmp:
+            root = Path(tmp).resolve()
+            self.assertEqual(self.cache_env(root), [str(root / "bin/.build-cache/gomod"), str(root / "bin/.build-cache/go")])
+
+    def test_explicit_caches_are_preserved(self):
+        with tempfile.TemporaryDirectory(prefix="ykgo-cache-env-") as tmp:
+            self.assertEqual(self.cache_env(tmp, GOMODCACHE=tmp + "/modules", GOCACHE=tmp + "/compiled"),
+                             [tmp + "/modules", tmp + "/compiled"])
+
+    def test_normal_home_keeps_normal_go_paths(self):
+        with tempfile.TemporaryDirectory(prefix="ykgo-cache-env-") as tmp:
+            paths = self.cache_env(tmp, HOME=str(Path(tmp).resolve()))
+            self.assertTrue(all(".build-cache" not in path for path in paths))
+
+
 if __name__ == "__main__":
     unittest.main()

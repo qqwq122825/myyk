@@ -4,6 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p bin
 chmod 755 bin
+# BaoTa manual tasks may have no HOME. Keep fallback caches inside ignored bin/.
+if [[ -z ${HOME:-} ]]; then
+ export GOMODCACHE=${GOMODCACHE:-"$PWD/bin/.build-cache/gomod"}
+ export GOCACHE=${GOCACHE:-"$PWD/bin/.build-cache/go"}
+fi
 lock=bin/.panel-build-lock
 mkdir "$lock" 2>/dev/null || { echo 'Panel build already running; inspect before removing its lock' >&2; exit 1; }
 cleanup() { rm -f internal/panelui/static/{index.html,app.js,app.css,favicon.svg} bin/.ykgo-new; rmdir "$lock"; }
