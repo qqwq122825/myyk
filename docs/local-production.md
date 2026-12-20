@@ -1,5 +1,17 @@
 # ykgo 本地真实测试与生产一致性
 
+## 当前推荐：宝塔里手动点击发布
+
+按后续要求，改为**手动发布**：本地测试 → Git 提交推送 → 宝塔「计划任务」→「ykgo-手动发布（拉取构建重启验收）」→ **执行** → 查看 **日志**。无需额外 Git 插件，也可以先在服务器 `git pull --ff-only`，再点同一个发布入口。
+
+任务内容为本仓库 `deploy/bt/panel-publish.sh` 的受审查副本，**任务调度保持“停用”**，不按时间自动执行；每次手动执行也会停用旧 `ykgo-sync.timer`。下方自动部署章节是此前方案与可选模式，不与手动模式同时开启。
+
+发布按钮实际执行：拉取受信 `main` → 构建 UI/Go → 原子发布 → 重启 API/WS/Worker/Web → 校验就绪、公开路由、静态资源与实际程序哈希。失败日志明确显示 `PUBLISH FAILED`，只有全部检查完成才显示 `PUBLISH SUCCESS`。仅 `git pull` 加旧程序重启并不能编译 Go 或生成 UI 资源。
+
+截图中宝塔 Go 项目 `ykgo_web` 指向 `/opt/ykgo/web/ykgo-web`，是已停用的旧入口。新版 Web 由 `ykgo-web.service` 执行 `/opt/ykgo/bin/site/ykgo-web`。**不要再点旧项目启动，也不要同时让宝塔和 systemd 管理同一个 9110 端口。** 图形化操作统一使用上述任务，真实服务仍只有一套。
+
+任务只操作代码、release 与四个应用服务，不重启数据库，也不把本地数据库或本地管理员密码同步到线上。
+
 ## 1. 唯一源码与运行角色
 
 - UI：`web/index.html` → `web/src/main.tsx`，React + TypeScript + Ant Design；生产资源由 `web/package-lock.json` 锁定依赖并构建。
