@@ -4,7 +4,7 @@
 
 ## 新服务器推荐：宝塔一个 Go 项目
 
-克隆后执行 **`make panel-build`**，在宝塔 Go 项目选择 **`bin/ykgo`**，端口 **9110**，执行命令加 **`-origin https://你的域名`**，绑定域名/HTTPS后启动，直接访问 **`/install`**。UI、API、WS、Worker 同一个真实进程，前端嵌入二进制；不需要 `./install server`、四个 systemd 服务或专用安装路由。后续 `git pull --ff-only && make panel-build`，再到宝塔点重启。
+克隆后执行 **`make panel-build`**，在宝塔 Go 项目选择 **`bin/ykgo`**，端口 **9110**，执行命令加 **`-origin https://你的域名`**，绑定域名/HTTPS后启动，直接访问 **`/install`**。UI、API、WS、Worker 同一个真实进程，前端嵌入二进制；不需要 `./install server`、四个 systemd 服务或专用安装路由。后续服务器只执行 **`bash /opt/ykgo/src/update.sh`**（自动拉取 main 并编译 UI/Go），成功后到宝塔点重启；不自动重启或重置数据。
 
 数据库/Redis仍需就绪；安装口令可通过宝塔文件管理查看，后台账号由你在安装页创建，没有默认密码。详见 **[宝塔单 Go 项目部署](docs/baota-go.md)**。以下分进程部署是现有服务器兼容方案，不与新模式同时运行。
 
