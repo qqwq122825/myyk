@@ -1,6 +1,6 @@
-# 新服务器：宝塔一个 Go 项目
+# 当前正式部署：宝塔一个 Go 项目
 
-这是新部署的简化入口，**不是**旧 `/opt/ykgo/web/ykgo-web` 静态程序。UI/API/WS/Worker 在一个真实 Go 进程、一个端口运行；UI 构建后嵌入二进制，不另启 Python、Node 运行时或四个 systemd 服务。
+这是当前正式部署入口，**不是**旧 `/opt/ykgo/web/ykgo-web` 静态程序。UI/API/WS/Worker 在一个真实 Go 进程、一个端口运行；UI 构建后嵌入二进制，不另启 Python、Node 运行时或四个 systemd 服务。
 
 ## 一个项目目录，数据库独立保留
 
@@ -59,13 +59,13 @@ bash /opt/ykgo/src/update.sh
 
 脚本自动进入项目目录，执行 `git pull --ff-only origin main`，再运行 `make panel-build` 完成 UI 与 Go 编译。它只接受干净的 main 工作区；有本地修改、分叉、并发更新或编译失败时停止，不强制覆盖。数据库、账号和 `.panel` 不会重置。首次获取这个脚本前，先正常拉取一次本次更新。
 
-看到 `UPDATE BUILD SUCCEEDED` 后，宝塔点这个 Go 项目的 **重启**。脚本不会代你重启；新 UI 与 Go 代码在同一个二进制里，一起在重启时切换；仅拉代码不会更新运行程序。构建失败不替换原二进制，也不显示成功。这个命令用于本文的新单项目模式，不能代替当前旧分进程站的手动发布任务。
+看到 `UPDATE BUILD SUCCEEDED` 后，宝塔点这个 Go 项目的 **重启**。脚本不会代你重启；新 UI 与 Go 代码在同一个二进制里，一起在重启时切换；仅拉代码不会更新运行程序。构建失败不替换原二进制，也不显示成功。这个命令用于当前单项目模式；旧四服务发布任务已停用，不再执行。
 
 升级前通过宝塔备份 PostgreSQL；单进程启动会运行原生可重入迁移。程序回滚不等于数据库回滚。改动过构建/控制脚本时仍应先审查。
 
 ## 与当前服务器的边界
 
-`yk.jk92.cc` 的迁移目标是同一个宝塔 `ykgo_web` 条目执行 `/opt/ykgo/src/bin/ykgo`，项目目录统一为 `/opt/ykgo/src`；旧四服务应在新入口验收后停用，数据库与 Redis 继续保留。**不要再运行历史四服务发布任务，也不要同时启动旧服务抢端口**。迁移不是重新初始化：先备份数据库，保留账号、连接配置、安装锁与对象目录；最终状态以宝塔条目和健康检查为准。
+截至本次迁移验收，`yk.jk92.cc` 已由同一个宝塔 `ykgo_web` 条目执行 `/opt/ykgo/src/bin/ykgo`，项目目录为 `/opt/ykgo/src`；旧四个应用服务、旧发布任务及自动同步触发器已停用，PostgreSQL 与 Redis 继续运行。后续运行状态仍需现场核对，不因本文件写有记录就认定始终就绪。**不要再运行历史四服务发布任务，也不要同时启动旧服务抢端口**。迁移不是重新初始化：先备份数据库，保留账号、连接配置、安装锁与对象目录；最终状态以宝塔条目和健康检查为准。
 
 部分既有服务器的宝塔只提供 `www/root` 等固定运行用户，而私有 Redis socket 仅允许原 `ykgo` 用户。此时可由宝塔启动 `/usr/bin/setpriv --no-new-privs --reuid=ykgo --regid=ykgo --init-groups ...` 再执行 Go；实际 Go 进程仍是非 root 的 `ykgo` 用户，不放宽 Redis socket 或数据权限。宝塔里的主执行文件仍选择 `bin/ykgo`，以实际进程 UID、哈希和监听端口验收，不能仅凭界面状态判断。
 
@@ -76,3 +76,5 @@ bash /opt/ykgo/src/update.sh
 ## 验收
 
 构建后执行 `python3 scripts/verify-web-install.py --single-panel`，使用独立真实 PostgreSQL、Redis，验证安装、登录/会话/退出、重启保留、内嵌 UI、同端口 WS 和同进程 Worker。测试不使用日常 `.local` 或生产数据。
+
+日常操作以[日常提交与部署](日常提交与部署.md)为准；本地 5174 与正式单进程的差异见[一致性说明](local-production.md)。
