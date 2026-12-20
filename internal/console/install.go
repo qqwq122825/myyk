@@ -32,6 +32,7 @@ type installer struct {
 	dir, origin, host      string
 	local, restrictedProxy bool
 	bootstrapToken         bool
+	standalone             bool
 }
 
 func mountInstaller(mux *http.ServeMux, db *store.Stores, origins []string) error {
@@ -49,7 +50,8 @@ func mountInstaller(mux *http.ServeMux, db *store.Stores, origins []string) erro
 	h := &installer{db: db, file: os.Getenv("YK_PG_FILE"), dir: dir, origin: origin, host: u.Host,
 		local:           u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback(),
 		restrictedProxy: os.Getenv("YK_INSTALL_ACCESS") == "restricted-proxy",
-		bootstrapToken:  os.Getenv("YK_INSTALL_ACCESS") == "bootstrap-token",
+		bootstrapToken:  os.Getenv("YK_INSTALL_ACCESS") == "bootstrap-token" || os.Getenv("YK_INSTALL_ACCESS") == "standalone",
+		standalone:      os.Getenv("YK_INSTALL_ACCESS") == "standalone",
 	}
 	if h.bootstrapToken {
 		done, stateErr := h.installed(context.Background())
@@ -155,7 +157,7 @@ func (h *installer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Old IP-restricted sites stay private; new sites authenticate bootstrap access.
 	peer, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || !net.ParseIP(peer).IsLoopback() ||
-		(!h.local && !((h.restrictedProxy && r.Header.Get("X-YK-Install-Access") == "restricted") ||
+		(!h.local && !h.standalone && !((h.restrictedProxy && r.Header.Get("X-YK-Install-Access") == "restricted") ||
 			(h.bootstrapToken && r.Header.Get("X-YK-Install-Access") == "bootstrap-token"))) {
 		http.NotFound(w, r)
 		return

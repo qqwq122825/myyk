@@ -13,3 +13,8 @@ __pycache__/
 /web/.env*
 /web/tsconfig.tsbuildinfo
 /verification/
+/.panel/
+/internal/panelui/static/index.html
+/internal/panelui/static/app.js
+/internal/panelui/static/app.css
+/internal/panelui/static/favicon.svg

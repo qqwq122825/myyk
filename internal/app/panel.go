@@ -41,7 +41,7 @@ func waitForDatabase(ctx context.Context, cfg platform.Config, role, schema, pat
 	mux := http.NewServeMux()
 	addr := cfg.API
 	switch role {
-	case "api":
+	case "api", "panel":
 		if setup == nil || os.Getenv("YK_INSTALL_DIR") != filepath.Dir(path) || os.Getenv("YK_INSTALL_ORIGIN") == "" {
 			return empty, errors.New("missing installer settings")
 		}

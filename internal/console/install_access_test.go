@@ -119,3 +119,23 @@ func TestBootstrapInstalledStatusDoesNotReopenSetup(t *testing.T) {
 		}
 	}
 }
+
+func TestStandaloneHTTPSProxyNeedsNoCustomNginxMarker(t *testing.T) {
+	dir := privateInstallDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "install.lock"), []byte("state=ready\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := installer{dir: dir, host: "example.invalid", origin: "https://example.invalid", standalone: true, bootstrapToken: true}
+	for _, tc := range []struct {
+		peer string
+		want int
+	}{{"127.0.0.1:4100", 200}, {"192.0.2.1:4100", 404}} {
+		r := httptest.NewRequest("GET", h.origin+"/install", nil)
+		r.RemoteAddr = tc.peer
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatalf("peer=%s code=%d", tc.peer, w.Code)
+		}
+	}
+}

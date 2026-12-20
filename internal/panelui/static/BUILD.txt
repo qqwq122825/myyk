@@ -1,0 +1,2 @@
+Generated UI assets are packed here only by make panel-build, then embedded into
+the single Go executable. This is build output, not another UI source tree.

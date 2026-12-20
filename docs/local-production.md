@@ -1,5 +1,9 @@
 # ykgo 本地真实测试与生产一致性
 
+## 新服务器优先使用单 Go 项目
+
+按最新要求，新服务器使用 **[宝塔单 Go 项目部署](baota-go.md)**：克隆 → `make panel-build` → 宝塔添加 `bin/ykgo`、绑定域名/9110 → 启动后直接 `/install`。UI/API/WS/Worker 同进程，无需下述 systemd 初始化与专用 Nginx 安装 location。当前服务器仍保持原模式，下面内容仅为兼容运维参考。
+
 ## 首次部署必须保留 `/install`
 
 `/install` 不是日常登录入口，但也不能把永久 403 当作安装方案。新部署使用 `./install server 域名`，并在**本站 HTTPS server 块**中只保留一次 `include /opt/ykgo/deploy/nginx-install.conf;`。不放入全局 `nginx.conf` 或 `http {}`，不改其他站点。

@@ -53,7 +53,7 @@ func run(role string, setup Setup) error {
 		if cfg.Postgres != "" {
 			return errors.New("choose either YK_PG_FILE or YK_POSTGRES")
 		}
-		if role == "api" && flag.Arg(0) == "pg-backup" {
+		if (role == "api" || role == "panel") && flag.Arg(0) == "pg-backup" {
 			return panelpg.Dump(path)
 		}
 		d, loadErr := panelpg.Load(path)
@@ -68,7 +68,7 @@ func run(role string, setup Setup) error {
 		}
 		cfg.Postgres = d.DSN()
 	}
-	if role == "api" && setup != nil {
+	if (role == "api" || role == "panel") && setup != nil {
 		if cfg.Postgres == "" {
 			return errors.New("API requires YK_POSTGRES or postgres in config")
 		}
@@ -81,6 +81,12 @@ func run(role string, setup Setup) error {
 		return err
 	}
 	defer s.Close()
+	if role == "panel" && setup != nil {
+		// The single-project mode has no separate deployment/migration service.
+		if err := setup.Setup("migrate", http.NewServeMux(), s); err != nil {
+			return err
+		}
+	}
 	metrics := platform.NewMetrics()
 	mods := module.Registered()
 	var links transports
@@ -120,6 +126,29 @@ func run(role string, setup Setup) error {
 		for _, mod := range mods {
 			mod.Routes(module.NewRouter(mux))
 		}
+	case "panel":
+		// One real process/port for a panel-managed project, not four wrappers.
+		addr = cfg.API
+		for _, mod := range mods {
+			mod.Routes(module.NewRouter(mux))
+		}
+		h, e := conn.New(mods, metrics, cfg.Mailbox, cfg.Ping())
+		if e != nil {
+			return e
+		}
+		mux.Handle("GET /ws", h)
+		if e = h.Mount(mux, mods); e != nil {
+			return e
+		}
+		var jobs []module.Worker
+		for _, mod := range mods {
+			jobs = append(jobs, mod.Workers()...)
+		}
+		p, e := queue.NewWorkers(cfg.Workers, cfg.Queue, jobs, metrics)
+		if e != nil {
+			return e
+		}
+		drain = func(ctx context.Context) error { return errors.Join(h.Shutdown(ctx), p.Shutdown(ctx)) }
 	case "ws":
 		addr = cfg.WS
 		h, err := conn.New(mods, metrics, cfg.Mailbox, cfg.Ping())
@@ -147,6 +176,10 @@ func run(role string, setup Setup) error {
 	}
 	var seq atomic.Uint64
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if role == "panel" && r.URL.Path == "/metrics" {
+			http.NotFound(w, r)
+			return
+		}
 		n := seq.Add(1)
 		id := fmt.Sprintf("%s-%d", role, n)
 		w.Header().Set("X-Request-ID", id)

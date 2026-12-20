@@ -2,6 +2,7 @@
 """Real HTTP installation with a throwaway cluster. Never use the operator's lock."""
 import concurrent.futures
 import base64
+import http.cookiejar
 from contextlib import ExitStack
 import json
 import os
@@ -22,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     env = {k: v for k, v in os.environ.items() if not k.startswith(("YK_", "PG", "REDIS_"))}
-    bootstrap = "--bootstrap-token" in sys.argv[1:]
+    single = "--single-panel" in sys.argv[1:]
+    bootstrap = "--bootstrap-token" in sys.argv[1:] or single
     if bootstrap:
         env["YK_INSTALL_ACCESS"] = "bootstrap-token"
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="ykweb.") as tmp, ExitStack() as cleanup:
@@ -63,7 +65,14 @@ def main():
         sql(f"CREATE ROLE panel_user LOGIN PASSWORD '{dbpass}'; CREATE DATABASE panel_test OWNER panel_user;", "postgres")
         config = state/"database.json"
         # Exercise an existing CLI pending configuration, too.
-        subprocess.run(["./install", "configure"], cwd=work, env=env, check=True)
+        if not single:
+            subprocess.run(["./install", "configure"], cwd=work, env=env, check=True)
+        else:
+            assert (ROOT/"bin/ykgo").is_file(), "run make panel-build first"
+            shutil.copy2(ROOT/"bin/ykgo",work/"ykgo")
+            env["YK_REDIS"]="unix://"+str(work/"cache.sock")
+            run("redis-server","--port","0","--unixsocket",work/"cache.sock","--unixsocketperm","700","--dir",work,"--daemonize","yes","--pidfile",work/"cache.pid","--logfile",work/"cache.log","--save","")
+            cleanup.callback(run,"redis-cli","-s",work/"cache.sock","shutdown","nosave")
 
         def call(data=None, source=origin, login=False, step="", access="auto"):
             headers = {"Origin": source}
@@ -93,14 +102,18 @@ def main():
                 return response.status, text
 
         def start(log):
-            proc = subprocess.Popen(["./install", "web"], env=env, cwd=work,
+            args=[str(work/"ykgo"),"-origin",origin,"-listen",env["YK_API"],"-data",str(state)] if single else ["./install","web"]
+            proc = subprocess.Popen(args, env=env, cwd=work,
                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log)
             try:
                 for _ in range(1200):
                     if proc.poll() is not None:
                         raise RuntimeError("web process stopped")
-                    if "网页安装入口" in (work / "run.log").read_text():
-                        return proc
+                    if single:
+                        try:
+                            if call(access=None)[0] in (200,401,503): return proc
+                        except (OSError,urllib.error.URLError): pass
+                    elif "网页安装入口" in (work / "run.log").read_text(): return proc
                     time.sleep(.1)
                 raise TimeoutError("did not become ready")
             except BaseException:
@@ -143,7 +156,7 @@ def main():
                 assert code == 200 and "数据库已就绪" in result, code
                 assert config.stat().st_mode & 0o777 == 0o600
                 assert sql("SELECT count(*) FROM ykgo.users") == "0"
-                for role in ("API", "WS", "WORKER"):
+                for role in (("API",) if single else ("API", "WS", "WORKER")):
                     run("sh", work/"deploy/ready.sh", role.lower())
                 assert "创建超级管理员" in call(step="admin")[1]
                 assert call(dict(pgform, action="initialize"))[0] == 409
@@ -170,7 +183,7 @@ def main():
                 ]:
                     code, page = call(form, source)
                     assert code == expected and password not in page and not token.exists()
-                    assert "state=pending" in lock.read_text()
+                    assert (not lock.exists()) if single else "state=pending" in lock.read_text()
                     print(label, code)
                 with concurrent.futures.ThreadPoolExecutor(2) as pool:
                     results = sorted(pool.map(call, [fields, fields]))
@@ -190,10 +203,47 @@ def main():
                 code, response = call(dict(username=fields["username"], password=password), login=True)
                 assert code == 200 and json.loads(response)["data"]["user"]["role"] == "superadmin"
                 print("superadmin login 200")
+                if single:
+                    op=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    for path,name in (("/","index.html"),("/device?id=fixture","index.html"),("/ykgo/app.js","app.js"),("/ykgo/app.css","app.css"),("/ykgo/favicon.svg","favicon.svg")):
+                        with op.open(origin+path) as x: assert x.status==200 and x.read()==(ROOT/"web/dist"/name).read_bytes()
+                    for path in ("/metrics","/.git/config","/__must_404__"):
+                        try: op.open(origin+path);raise AssertionError(path)
+                        except urllib.error.HTTPError as x: assert x.code==404
+                    assert subprocess.run(["pgrep","-P",str(proc.pid)],capture_output=True).returncode==1
+                    print("single PID: embedded UI/detail/assets exact; private and unknown routes404; no app child processes")
+                    if shutil.which('lsof'):
+                        listeners=subprocess.run(['lsof','-nP','-a','-p',str(proc.pid),'-iTCP','-sTCP:LISTEN'],capture_output=True,text=True,check=True).stdout
+                        assert len(listeners.strip().splitlines())==2,listeners
+                        print('OS verified: exactly one TCP listening socket for the Go process')
+                    duplicate=subprocess.run([work/'ykgo','-origin',origin,'-listen',env['YK_WS'],'-data',state],env=env,capture_output=True,text=True,timeout=10)
+                    assert duplicate.returncode!=0 and 'already has a running ykgo project' in duplicate.stderr
+                    print('duplicate data-directory instance refused, even with another port')
+                    sim=subprocess.run([ROOT/"bin/sim","-ports",env["YK_API"].split(":")[-1],"-n","1","-qps","5","-duration","1s"],env=env,capture_output=True,text=True)
+                    assert sim.returncode==0,sim.stderr
+                    print("same-port real WebSocket echo:",sim.stdout.strip())
+                    deadline=time.monotonic()+13
+                    while time.monotonic()<deadline and 'echo.tick' not in (work/'run.log').read_text():time.sleep(.1)
+                    assert 'echo.tick' in (work/'run.log').read_text()
+                    print("same-process real Worker echo.tick observed")
+                    jar=http.cookiejar.CookieJar();auth=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(jar))
+                    def api(path,method='GET',payload=None,csrf=None):
+                        headers={'Origin':origin,'Content-Type':'application/json'}
+                        if csrf:headers['X-CSRF-Token']=csrf
+                        q=urllib.request.Request(origin+'/api/v1/'+path,data=json.dumps(payload).encode() if payload is not None else None,headers=headers,method=method)
+                        try:x=auth.open(q)
+                        except urllib.error.HTTPError as e:x=e
+                        with x:return x.status,x.read()
+                    status,body=api('auth/login','POST',dict(username=fields['username'],password=password));assert status==200
+                    csrf=json.loads(body)['data']['csrfToken'];assert api('auth/session')[0]==200
+                    assert api('devices')[0]==200
+                    assert api('auth/logout','POST',{},csrf)[0]==204 and api('auth/session')[0]==401
+                    print("same-process real login/session/devices/logout 200/200/200/204; revoked session401")
                 proc.terminate()
                 proc.wait(timeout=30)
                 with (work/"db.dump").open("wb") as backup:
-                    subprocess.run([work/"bin/api", "pg-backup"], env=dict(env, YK_PG_FILE=str(config)),
+                    args=[work/"ykgo","-origin",origin,"-listen",env["YK_API"],"-data",state,"-backup"] if single else [work/"bin/api","pg-backup"]
+                    subprocess.run(args, env=dict(env, YK_PG_FILE=str(config)),
                                    check=True, stdout=backup)
                 run("pg_restore","-l", work/"db.dump")
                 sql("CREATE DATABASE panel_restore OWNER panel_user", "postgres")

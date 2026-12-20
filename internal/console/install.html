@@ -171,7 +171,7 @@ test.onclick=async()=>{
 {{else if eq .State "access"}}
 <h1>验证首次安装权限</h1>
 <p role="alert">{{.Message}}</p>
-<div class="notice">浏览器提示验证时，用户名填写 <code>install</code>。在服务器管理员终端查看 <code>/var/lib/ykgo/install/install-access.token</code> 获取专用安装口令。不要将口令发到聊天、写入网址或提交到 Git。</div>
+<div class="notice">浏览器提示验证时，用户名填写 <code>install</code>。可在宝塔文件管理器中打开本项目私有数据目录的 <code>install-access.token</code> 查看口令；无需额外执行命令。不要将口令发到聊天、写入网址或提交到 Git。</div>
 <p class="hint">验证后继续环境检测、数据库连接和管理员创建。已有系统只显示安装已锁定，不会开放重装。</p>
 {{else if $finished}}
 <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{if eq .State "success"}}<path d="m4 12 5 5L20 6"/>{{else}}<rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/>{{end}}</svg></div>

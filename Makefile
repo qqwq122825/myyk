@@ -1,7 +1,9 @@
-.PHONY: build test compare ui-check ui-local ui-smoke
+.PHONY: build test compare ui-check ui-local ui-smoke panel-build
 build:
 	mkdir -p bin
 	go build -trimpath -o bin/ ./cmd/...
+panel-build:
+	./scripts/panel-build.sh
 test:
 	go vet ./...
 	go test -race -count=1 ./...
