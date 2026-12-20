@@ -1,5 +1,19 @@
 # ykgo 本地真实测试与生产一致性
 
+## 首次部署必须保留 `/install`
+
+`/install` 不是日常登录入口，但也不能把永久 403 当作安装方案。新部署使用 `./install server 域名`，并在**本站 HTTPS server 块**中只保留一次 `include /opt/ykgo/deploy/nginx-install.conf;`。不放入全局 `nginx.conf` 或 `http {}`，不改其他站点。
+
+首次访问安装地址，浏览器会要求验证：用户名 `install`，口令由 Go 在私有安装目录自动生成，管理员在服务器私人终端查看：
+
+```sh
+cat /var/lib/ykgo/install/install-access.token
+```
+
+该口令不是后台管理员密码，不写进 URL、Git 或日志。未提供或错误口令返回 401；验证后才进入真实环境检测、宝塔 PostgreSQL 配置及管理员创建。数据库不是空库时拒绝覆盖；完成后 GET 显示“系统已安装”，POST 返回 409，不再显示安装表单。删除访问口令文件也不能解除数据库/安装锁保护。`/install` 可保留为只读安装状态入口，附带“前往登录”链接。
+
+既有旧版 IP 限制站点需要一次性升级本站安装路由：先发布新 Go 版本，再在管理员终端运行 `python3 deploy/bt/install-route.py`。它只处理 `/etc/ykgo/managed-v1` 登记域名的 `extension/域名/ykgo.conf`、本应用的安装 include 和本应用 API 的 installer drop-in；先确认数据库已安装锁定，再备份、改动、检查和重载。失败恢复这些本站配置；不修改全局 Nginx，不删除安装锁、数据库或管理员。
+
 ## 当前推荐：宝塔里手动点击发布
 
 按后续要求，改为**手动发布**：本地测试 → Git 提交推送 → 宝塔「计划任务」→「ykgo-手动发布（拉取构建重启验收）」→ **执行** → 查看 **日志**。无需额外 Git 插件，也可以先在服务器 `git pull --ff-only`，再点同一个发布入口。

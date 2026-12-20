@@ -1,4 +1,6 @@
 # Replace only the original location = / block; keep API and ACME settings.
+# Keep this include once in THIS site only (do not put it in nginx.conf/http{}).
+include /opt/ykgo/deploy/nginx-install.conf;
 location = / {
     proxy_set_header Cookie "";
     proxy_set_header Authorization "";

@@ -168,13 +168,19 @@ test.onclick=async()=>{
 <nav><a class="back" href="/install?step=database">← 上一步</a><button type="submit">完成安装 →</button></nav>
 <p class="hint">安装完成后将自动锁定此入口，不再允许创建初始账号。</p>
 </form>
+{{else if eq .State "access"}}
+<h1>验证首次安装权限</h1>
+<p role="alert">{{.Message}}</p>
+<div class="notice">浏览器提示验证时，用户名填写 <code>install</code>。在服务器管理员终端查看 <code>/var/lib/ykgo/install/install-access.token</code> 获取专用安装口令。不要将口令发到聊天、写入网址或提交到 Git。</div>
+<p class="hint">验证后继续环境检测、数据库连接和管理员创建。已有系统只显示安装已锁定，不会开放重装。</p>
 {{else if $finished}}
 <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{if eq .State "success"}}<path d="m4 12 5 5L20 6"/>{{else}}<rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/>{{end}}</svg></div>
 {{if eq .State "success"}}<h1>安装完成</h1>
 <p>超级管理员已创建，安装入口已锁定。请妥善保管登录凭据。</p>
 {{else}}<h1>系统已安装</h1><p>安装入口已锁定，不能重复安装或重置管理员账号。</p>{{end}}
 {{if .Message}}<div class="error" role="alert">{{.Message}}</div>{{end}}
-<div class="notice"><strong>请管理员关闭安装入口</strong><br>在宝塔站点配置中移除 <code>/install</code> 的反向代理规则，保存并重载。请保留 <code>install.lock</code>，不要删除数据库。</div>
+<div class="notice"><strong>首次安装流程已关闭</strong><br>此地址可保留用于查看已安装状态；不再提供安装表单。请保留 <code>install.lock</code>，不要删除数据库。日常更新请运行发布脚本。</div>
+<a class="primary" href="/">前往登录 →</a>
 {{else}}
 <h1>暂时无法安装</h1><p role="alert">{{.Message}}</p>
 {{end}}

@@ -93,6 +93,7 @@ ENV
     fi
 fi
 install -m 755 deploy/ready.sh deploy/bt/release.sh deploy/bt/sync.sh scripts/check-ui.py "$base/deploy/"
+install -m 644 deploy/bt/installer.conf.example "$base/deploy/nginx-install.conf"
 install -m 644 deploy/ykgo@.service deploy/bt/ykgo-deploy.{service,path} deploy/bt/ykgo-sync.{service,timer} deploy/bt/ykgo-web.service deploy/bt/ykgo-redis.service "$units/"
 install -d -m 700 /var/cache/ykgo-sync
 if [[ ! -f /etc/ykgo/source-origin ]]; then
@@ -111,7 +112,7 @@ if [[ "$mode" == web ]]; then
 [Service]
 Environment=YK_INSTALL_DIR=$webdir
 Environment=YK_INSTALL_ORIGIN=https://$host
-Environment=YK_INSTALL_ACCESS=restricted-proxy
+Environment=YK_INSTALL_ACCESS=bootstrap-token
 ReadWritePaths=$webdir
 ENV
 fi
@@ -139,7 +140,8 @@ fi
 systemctl enable --now ykgo@api ykgo@ws ykgo@worker ykgo-web.service
 for role in api ws worker; do "$base/deploy/ready.sh" "$role"; done
 if [[ "$mode" == web ]]; then
-    echo "请在宝塔 PgSQL 创建专用空库，限制 /install 仅允许管理员访问，再打开 https://$host/install"
+    echo "请在宝塔 PgSQL 创建专用空库，并仅在本站点 include /opt/ykgo/deploy/nginx-install.conf"
+    echo "首次访问 https://$host/install：验证用户名 install；在私人终端 cat $webdir/install-access.token 查看口令。不要分享或提交口令。"
 else
     finish_lock
 fi

@@ -31,6 +31,7 @@ type installer struct {
 	configuring            sync.Mutex
 	dir, origin, host      string
 	local, restrictedProxy bool
+	bootstrapToken         bool
 }
 
 func mountInstaller(mux *http.ServeMux, db *store.Stores, origins []string) error {
@@ -48,6 +49,18 @@ func mountInstaller(mux *http.ServeMux, db *store.Stores, origins []string) erro
 	h := &installer{db: db, file: os.Getenv("YK_PG_FILE"), dir: dir, origin: origin, host: u.Host,
 		local:           u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback(),
 		restrictedProxy: os.Getenv("YK_INSTALL_ACCESS") == "restricted-proxy",
+		bootstrapToken:  os.Getenv("YK_INSTALL_ACCESS") == "bootstrap-token",
+	}
+	if h.bootstrapToken {
+		done, stateErr := h.installed(context.Background())
+		if stateErr != nil {
+			return stateErr
+		}
+		if !done {
+			if err := ensureInstallToken(dir); err != nil {
+				return err
+			}
+		}
 	}
 	mux.Handle("/install", h)
 	mux.Handle("/install/{$}", h)
@@ -138,11 +151,12 @@ func (h *installer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
-	// A public hostname must use an access-controlled installation location.
-	// Older deployments have neither the opt-in nor the restricted proxy rule.
+	// The proxy marker is explicit and overwritten by this site's exact location.
+	// Old IP-restricted sites stay private; new sites authenticate bootstrap access.
 	peer, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || !net.ParseIP(peer).IsLoopback() ||
-		(!h.local && (!h.restrictedProxy || r.Header.Get("X-YK-Install-Access") != "restricted")) {
+		(!h.local && !((h.restrictedProxy && r.Header.Get("X-YK-Install-Access") == "restricted") ||
+			(h.bootstrapToken && r.Header.Get("X-YK-Install-Access") == "bootstrap-token"))) {
 		http.NotFound(w, r)
 		return
 	}
@@ -167,6 +181,11 @@ func (h *installer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if stateErr != nil && h.db.DB == nil {
 		unavailable()
+		return
+	}
+	// Completed installations expose only the locked status above, never a setup
+	// form. On a new database, authenticate before any environment/DB details.
+	if h.bootstrapToken && !h.authorizeBootstrap(w, r, v) {
 		return
 	}
 	h.check(ctx, &v)
