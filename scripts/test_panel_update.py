@@ -142,6 +142,19 @@ class PanelUpdate(unittest.TestCase):
 
 
 class PanelBuildEnvironment(unittest.TestCase):
+    def test_explicit_sdk_is_resolved_without_global_path_changes(self):
+        compiler = shutil.which("go")
+        self.assertIsNotNone(compiler)
+        script = (ROOT / "scripts/panel-build.sh").read_text()
+        block = script.split("# Resolve SDK", 1)[1].split("# BaoTa manual tasks", 1)[0].split("\n", 1)[1]
+        with tempfile.TemporaryDirectory(prefix="ykgo-sdk-env-") as tmp:
+            tools = Path(tmp)
+            (tools / "dirname").symlink_to(shutil.which("dirname"))
+            env = dict(os.environ, PATH=str(tools), YK_GO_BIN=compiler)
+            result = subprocess.run([shutil.which("bash"), "-c", "set -euo pipefail\n" + block + "\ncommand -v go"],
+                                    env=env, text=True, capture_output=True, check=True)
+            self.assertEqual(result.stdout.strip(), compiler)
+
     def cache_env(self, root, **overrides):
         # Execute the exact environment block, without replacing a real binary.
         script = (ROOT / "scripts/panel-build.sh").read_text()

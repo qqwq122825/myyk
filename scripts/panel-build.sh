@@ -4,6 +4,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p bin
 chmod 755 bin
+# Resolve SDK for this build only; do not change the host's selected Go version.
+if ! command -v go >/dev/null 2>&1; then
+ go_bin=${YK_GO_BIN:-}
+ if [[ -z $go_bin && -r /etc/ykgo/go-bin ]]; then
+  IFS= read -r go_bin < /etc/ykgo/go-bin || true
+ fi
+ [[ $go_bin == /* && ${go_bin##*/} == go && -x $go_bin ]] || {
+  echo 'Go SDK not in PATH; select the BaoTa command-line SDK or set YK_GO_BIN=/SDK/bin/go.' >&2
+  exit 1
+ }
+ export PATH="$(dirname "$go_bin"):$PATH"
+fi
 # BaoTa manual tasks may have no HOME. Keep fallback caches inside ignored bin/.
 if [[ -z ${HOME:-} ]]; then
  export GOMODCACHE=${GOMODCACHE:-"$PWD/bin/.build-cache/gomod"}

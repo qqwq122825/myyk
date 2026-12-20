@@ -2,7 +2,7 @@
 
 ## 新服务器优先使用单 Go 项目
 
-按最新要求，新服务器使用 **[宝塔单 Go 项目部署](baota-go.md)**：克隆 → `make panel-build` → 宝塔添加 `bin/ykgo`、绑定域名/9110 → 启动后直接 `/install`。UI/API/WS/Worker 同进程，无需下述 systemd 初始化与专用 Nginx 安装 location。当前服务器仍保持原模式，下面内容仅为兼容运维参考。
+正式单项目流程见 **[宝塔单 Go 项目部署](baota-go.md)**：克隆 → `make panel-build` → 宝塔添加 `bin/ykgo`、绑定域名/9110 → 启动后直接 `/install`。UI/API/WS/Worker 同进程；后续手动执行 `bash /opt/ykgo/src/update.sh`，成功后只在宝塔点重启。不得新增自动部署或定时拉取。下面四服务发布、systemd 初始化与专用安装路由仅供历史分进程站兼容维护，不与单项目模式混用。
 
 ## 首次部署必须保留 `/install`
 
@@ -18,7 +18,7 @@ cat /var/lib/ykgo/install/install-access.token
 
 既有旧版 IP 限制站点需要一次性升级本站安装路由：先发布新 Go 版本，再在管理员终端运行 `python3 deploy/bt/install-route.py`。它只处理 `/etc/ykgo/managed-v1` 登记域名的 `extension/域名/ykgo.conf`、本应用的安装 include 和本应用 API 的 installer drop-in；先确认数据库已安装锁定，再备份、改动、检查和重载。失败恢复这些本站配置；不修改全局 Nginx，不删除安装锁、数据库或管理员。
 
-## 当前推荐：宝塔里手动点击发布
+## 历史分进程站：宝塔里手动点击发布
 
 按后续要求，改为**手动发布**：本地测试 → Git 提交推送 → 宝塔「计划任务」→「ykgo-手动发布（拉取构建重启验收）」→ **执行** → 查看 **日志**。无需额外 Git 插件，也可以先在服务器 `git pull --ff-only`，再点同一个发布入口。
 

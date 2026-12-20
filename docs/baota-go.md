@@ -65,7 +65,11 @@ bash /opt/ykgo/src/update.sh
 
 ## 与当前服务器的边界
 
-当前 `yk.jk92.cc` 仍用既有分进程 release/systemd 方案，未擅自切换或重建数据。此模式用于新服务器；**不要同时启动新单项目和旧服务来抢端口、共用运行数据**。迁移旧数据需恢复数据库与私有连接/锁/对象目录，不是再次初始化。
+`yk.jk92.cc` 的迁移目标是同一个宝塔 `ykgo_web` 条目执行 `/opt/ykgo/src/bin/ykgo`，项目目录统一为 `/opt/ykgo/src`；旧四服务应在新入口验收后停用，数据库与 Redis 继续保留。**不要再运行历史四服务发布任务，也不要同时启动旧服务抢端口**。迁移不是重新初始化：先备份数据库，保留账号、连接配置、安装锁与对象目录；最终状态以宝塔条目和健康检查为准。
+
+部分既有服务器的宝塔只提供 `www/root` 等固定运行用户，而私有 Redis socket 仅允许原 `ykgo` 用户。此时可由宝塔启动 `/usr/bin/setpriv --no-new-privs --reuid=ykgo --regid=ykgo --init-groups ...` 再执行 Go；实际 Go 进程仍是非 root 的 `ykgo` 用户，不放宽 Redis socket 或数据权限。宝塔里的主执行文件仍选择 `bin/ykgo`，以实际进程 UID、哈希和监听端口验收，不能仅凭界面状态判断。
+
+构建优先使用 PATH 中的 Go；既有受管站点缺少 PATH 时可沿用 `/etc/ykgo/go-bin` 登记的 SDK，或显式指定 `YK_GO_BIN`。这只影响当前构建，不修改全局 SDK。宝塔任务没有 HOME 时，缓存保存在已忽略的 `bin/.build-cache/`。不新增定时任务、自动拉取、自动部署或自动重启。
 
 同一私有数据目录有进程锁，即使换端口也拒绝重复启动。`/metrics`、仓库路径及未知页面不公开。UI 打包临时文件构建后清理，唯一 UI 源码仍在 `web/`。
 
